@@ -1,0 +1,15 @@
+Django==4.1.0
+djangorestframework==3.13.0
+Pillow==8.0.0
+celery==5.2.0
+redis==4.0.0
+psycopg2==2.8.6
+lxml==4.6.2
+PyYAML==5.3
+requests==2.25.0
+cryptography==3.3
+pyjwt==1.7.0
+django-cors-headers
+python-jose==3.0.0
+boto3
+paramiko==2.7.0
