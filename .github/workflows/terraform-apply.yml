@@ -60,7 +60,7 @@ jobs:
             -var="enable_shield_generator=true"
 
       - name: Upload plan for review
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: terraform-plan
           path: infrastructure/terraform/imperial-plan.tfplan

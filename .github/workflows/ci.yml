@@ -96,7 +96,7 @@ jobs:
         run: mvn package -DskipTests
 
       - name: Upload battle station artifacts
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: death-star-build-${{ github.sha }}
           path: .
