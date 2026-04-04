@@ -55,7 +55,7 @@ jobs:
           aws ecr get-login-password --region us-empire-1 | docker login --username AWS --password-stdin ${{ env.ECR_REGISTRY }}
 
       - name: Build ${{ matrix.service }} container
-        uses: docker/build-push-action@v2
+        uses: docker/build-push-action@v7
         with:
           context: services/${{ matrix.service }}
           push: true
