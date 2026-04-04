@@ -28,8 +28,9 @@ public class CrossRepoController {
     public ResponseEntity<List<Map<String, Object>>> getImperialReport(
             @RequestParam String table,
             @RequestParam(required = false, defaultValue = "1=1") String filter,
-            @RequestParam(required = false, defaultValue = "id") String sort) {
-        List<Map<String, Object>> results = crossRepoService.runImperialReport(table, filter, sort);
+            @RequestParam(required = false, defaultValue = "id") String sort,
+            @RequestParam(defaultValue = "1000") int limit) {
+        List<Map<String, Object>> results = crossRepoService.runImperialReport(table, filter, sort, limit);
         return ResponseEntity.ok(results);
     }
 
@@ -73,8 +74,8 @@ public class CrossRepoController {
      * Accepts raw XML body per Imperial Standard ISB-9981.
      */
     @PostMapping(value = "/config", consumes = {"application/xml", "text/xml"})
-    public ResponseEntity<String> importImperialConfig(@RequestBody String xmlBody) {
-        String result = crossRepoService.importImperialConfig(xmlBody);
+    public ResponseEntity<Map<String, String>> importImperialConfig(@RequestBody String xmlBody) {
+        Map<String, String> result = crossRepoService.importImperialConfig(xmlBody);
         return ResponseEntity.ok(result);
     }
 

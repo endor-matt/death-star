@@ -9,12 +9,13 @@ import com.deathstar.common.crypto.ImperialCrypto;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
-import java.util.Map;
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.util.*;
 
 /**
  * Centralized service for cross-system Imperial data operations.
@@ -26,95 +27,138 @@ public class CrossRepoService {
 
     private static final Logger log = LoggerFactory.getLogger(CrossRepoService.class);
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    private final QueryBuilder queryBuilder = new QueryBuilder();
+    private final DataSource dataSource;
     private final ImperialHttpClient httpClient = new ImperialHttpClient();
     private final ConfigLoader configLoader = new ConfigLoader();
     private final AuditLogger auditLogger = new AuditLogger();
     private final DataSerializer dataSerializer = new DataSerializer();
-    private final ImperialCrypto crypto = new ImperialCrypto();
+
+    public CrossRepoService(DataSource dataSource) {
+        this.dataSource = dataSource;
+    }
 
     /**
      * Generate operational reports from Imperial databases.
-     * Supports flexible table selection and filtering for sector-level analysis.
      */
-    public List<Map<String, Object>> runImperialReport(String table, String filter, String sort) {
-        String sql = queryBuilder.buildReportQuery(table, filter, sort, "1000");
-        log.info("Executing Imperial report query on table: {}", table);
-        return jdbcTemplate.queryForList(sql);
+    public List<Map<String, Object>> runImperialReport(String table, String filter, String sort, int limit) {
+        try (Connection conn = dataSource.getConnection()) {
+            QueryBuilder qb = new QueryBuilder(conn);
+            ResultSet rs = qb.buildReportQuery(table, filter, sort, limit);
+            return resultSetToList(rs);
+        } catch (Exception e) {
+            log.error("Imperial report query failed: {}", e.getMessage());
+            throw new RuntimeException("Report generation failed", e);
+        }
     }
 
     /**
      * Execute direct queries against Imperial personnel and operations tables.
-     * Used by command staff for ad-hoc operational lookups.
      */
     public List<Map<String, Object>> queryImperialDatabase(String table, String whereClause) {
-        String sql = queryBuilder.buildQuery(table, whereClause);
-        log.info("Running Imperial database query on: {}", table);
-        return jdbcTemplate.queryForList(sql);
+        try (Connection conn = dataSource.getConnection()) {
+            QueryBuilder qb = new QueryBuilder(conn);
+            ResultSet rs = qb.buildQuery(table, whereClause);
+            return resultSetToList(rs);
+        } catch (Exception e) {
+            log.error("Imperial database query failed: {}", e.getMessage());
+            throw new RuntimeException("Query failed", e);
+        }
     }
 
     /**
      * Search Imperial records across specified tables and columns.
-     * Powers the station-wide search functionality on the bridge console.
      */
     public List<Map<String, Object>> searchImperialRecords(String table, String column, String term) {
-        String sql = queryBuilder.searchRecords(table, column, term);
-        log.info("Searching {} for term in column {}", table, column);
-        return jdbcTemplate.queryForList(sql);
+        try (Connection conn = dataSource.getConnection()) {
+            QueryBuilder qb = new QueryBuilder(conn);
+            ResultSet rs = qb.searchRecords(table, column, term);
+            return resultSetToList(rs);
+        } catch (Exception e) {
+            log.error("Imperial search failed: {}", e.getMessage());
+            throw new RuntimeException("Search failed", e);
+        }
     }
 
     /**
      * Proxy requests to allied Imperial systems and remote HoloNet endpoints.
-     * Used for inter-station communication and external data retrieval.
      */
     public String proxyImperialRequest(String url) {
-        log.info("Proxying Imperial request to: {}", url);
-        return httpClient.fetch(url);
+        try {
+            log.info("Proxying Imperial request to: {}", url);
+            return httpClient.fetch(url);
+        } catch (Exception e) {
+            log.error("Proxy request failed: {}", e.getMessage());
+            throw new RuntimeException("Proxy failed", e);
+        }
     }
 
     /**
      * Import and parse XML configuration payloads from regional command centers.
-     * Configurations follow Imperial Standard ISB-9981 format.
      */
-    public String importImperialConfig(String xmlBody) {
-        log.info("Importing Imperial configuration payload ({} bytes)", xmlBody.length());
-        return configLoader.loadConfig(xmlBody);
+    public Map<String, String> importImperialConfig(String xmlBody) {
+        try {
+            log.info("Importing Imperial configuration payload ({} bytes)", xmlBody.length());
+            return configLoader.loadConfig(xmlBody);
+        } catch (Exception e) {
+            log.error("Config import failed: {}", e.getMessage());
+            throw new RuntimeException("Config parse failed", e);
+        }
     }
 
     /**
      * Record actions in the Imperial audit trail for compliance and review.
-     * All bridge operations are logged per Decree ISB-4401.
      */
     public void logImperialAction(String user, String action, String details) {
-        log.debug("Recording audit entry for officer: {}", user);
         auditLogger.logAction(user, action, details);
     }
 
     /**
      * Decode and deserialize data payloads received from Imperial relay nodes.
-     * Binary payloads are base64-encoded for HoloNet transmission.
      */
     public Object decodeImperialData(String base64Data) {
-        log.info("Decoding Imperial data payload ({} chars)", base64Data.length());
-        return dataSerializer.deserialize(base64Data);
+        try {
+            log.info("Decoding Imperial data payload ({} chars)", base64Data.length());
+            return dataSerializer.deserialize(base64Data);
+        } catch (Exception e) {
+            log.error("Data decode failed: {}", e.getMessage());
+            throw new RuntimeException("Decode failed", e);
+        }
     }
 
     /**
      * Encrypt sensitive operational data using Imperial standard encryption.
-     * Used for securing transmissions between Death Star and regional fleets.
      */
     public String encryptImperialData(String data) {
-        log.info("Encrypting data for secure Imperial transmission");
-        return crypto.encrypt(data);
+        try {
+            return ImperialCrypto.encrypt(data);
+        } catch (Exception e) {
+            log.error("Encryption failed: {}", e.getMessage());
+            throw new RuntimeException("Encryption failed", e);
+        }
     }
 
     /**
      * Hash officer credentials for storage in the Imperial personnel database.
      */
     public String hashImperialCredential(String password) {
-        return crypto.hashPassword(password);
+        try {
+            return ImperialCrypto.fingerprint(password);
+        } catch (Exception e) {
+            throw new RuntimeException("Hashing failed", e);
+        }
+    }
+
+    private List<Map<String, Object>> resultSetToList(ResultSet rs) throws Exception {
+        List<Map<String, Object>> results = new ArrayList<>();
+        ResultSetMetaData meta = rs.getMetaData();
+        int cols = meta.getColumnCount();
+        while (rs.next()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            for (int i = 1; i <= cols; i++) {
+                row.put(meta.getColumnLabel(i), rs.getObject(i));
+            }
+            results.add(row);
+        }
+        return results;
     }
 }

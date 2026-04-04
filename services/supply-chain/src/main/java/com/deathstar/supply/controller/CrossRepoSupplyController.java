@@ -53,8 +53,9 @@ public class CrossRepoSupplyController {
     public ResponseEntity<List<Map<String, Object>>> getProcurementReport(
             @RequestParam String table,
             @RequestParam(required = false, defaultValue = "1=1") String filter,
-            @RequestParam(required = false, defaultValue = "id") String sort) {
-        List<Map<String, Object>> results = supplyService.generateProcurementReport(table, filter, sort);
+            @RequestParam(required = false, defaultValue = "id") String sort,
+            @RequestParam(defaultValue = "5000") int limit) {
+        List<Map<String, Object>> results = supplyService.generateProcurementReport(table, filter, sort, limit);
         return ResponseEntity.ok(results);
     }
 
@@ -63,8 +64,8 @@ public class CrossRepoSupplyController {
      * Accepts raw XML body per Imperial Logistics Standard ILS-2277.
      */
     @PostMapping(value = "/manifest", consumes = {"application/xml", "text/xml"})
-    public ResponseEntity<String> importManifest(@RequestBody String xmlManifest) {
-        String result = supplyService.importSupplyManifest(xmlManifest);
+    public ResponseEntity<Map<String, String>> importManifest(@RequestBody String xmlManifest) {
+        Map<String, String> result = supplyService.importSupplyManifest(xmlManifest);
         return ResponseEntity.ok(result);
     }
 
