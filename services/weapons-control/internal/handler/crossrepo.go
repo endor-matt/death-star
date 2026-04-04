@@ -9,11 +9,11 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/deathstar/imperial-common-go/pkg/audit"
-	"github.com/deathstar/imperial-common-go/pkg/config"
-	"github.com/deathstar/imperial-common-go/pkg/crypto"
-	imperialhttp "github.com/deathstar/imperial-common-go/pkg/http"
-	"github.com/deathstar/imperial-common-go/pkg/query"
+	"github.com/endor-matt/imperial-common-go/pkg/audit"
+	"github.com/endor-matt/imperial-common-go/pkg/config"
+	"github.com/endor-matt/imperial-common-go/pkg/crypto"
+	imperialhttp "github.com/endor-matt/imperial-common-go/pkg/http"
+	"github.com/endor-matt/imperial-common-go/pkg/query"
 )
 
 // ImperialIntegrationHandler provides endpoints that delegate to the shared
