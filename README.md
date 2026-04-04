@@ -8,20 +8,20 @@ DSOP is built as a cloud-native microservices architecture deployed on Kubernete
 
 ```
                     ┌──────────────────────┐
-                    │   Command Center UI   │
-                    │      (React/TS)       │
+                    │   Command Center UI  │
+                    │      (React/TS)      │
                     └──────────┬───────────┘
                                │
                     ┌──────────▼───────────┐
-                    │   Imperial Gateway    │
-                    │  (Java/Spring Boot)   │
+                    │   Imperial Gateway   │
+                    │  (Java/Spring Boot)  │
                     └──────────┬───────────┘
                                │
           ┌────────────────────┼────────────────────┐
           │                    │                     │
 ┌─────────▼──────┐  ┌─────────▼──────┐  ┌──────────▼─────┐
-│ Weapons Control │  │ Crew Management│  │  Comms Relay   │
-│     (Go)        │  │ (Python/Flask) │  │ (Node.js)      │
+│ Weapons Control│  │ Crew Management│  │  Comms Relay   │
+│     (Go)       │  │ (Python/Flask) │  │ (Node.js)      │
 └─────────┬──────┘  └─────────┬──────┘  └──────────┬─────┘
           │                    │                     │
 ┌─────────▼──────┐  ┌─────────▼──────┐  ┌──────────▼─────┐
@@ -32,7 +32,7 @@ DSOP is built as a cloud-native microservices architecture deployed on Kubernete
           └────────────────────┼─────────────────────┘
                                │
                     ┌──────────▼───────────┐
-                    │    Targeting AI       │
+                    │    Targeting AI      │
                     │   (Python/ML/LLM)    │
                     └──────────────────────┘
                                │

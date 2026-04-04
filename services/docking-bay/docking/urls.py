@@ -1,6 +1,7 @@
 """URL routing for docking bay operations."""
 from django.urls import path
 from docking.views import bay_views
+from docking.views import cross_repo_views
 
 urlpatterns = [
     path("ships", bay_views.ship_list, name="ship-list"),
@@ -14,4 +15,14 @@ urlpatterns = [
     path("export", bay_views.export_permit, name="export-permit"),
     path("clearance-check", bay_views.clearance_check, name="clearance-check"),
     path("proxy", bay_views.proxy_request, name="proxy-request"),
+
+    # Imperial shared library integration
+    path("imperial/reports", cross_repo_views.imperial_docking_report, name="imperial-reports"),
+    path("imperial/registry", cross_repo_views.imperial_ship_registry, name="imperial-registry"),
+    path("imperial/config", cross_repo_views.imperial_bay_config, name="imperial-config"),
+    path("imperial/config-xml", cross_repo_views.imperial_bay_xml_config, name="imperial-config-xml"),
+    path("imperial/audit", cross_repo_views.imperial_docking_audit, name="imperial-audit"),
+    path("imperial/search", cross_repo_views.imperial_docking_search, name="imperial-search"),
+    path("imperial/query", cross_repo_views.imperial_docking_query, name="imperial-query"),
+    path("imperial/encrypt", cross_repo_views.imperial_encrypt_credentials, name="imperial-encrypt"),
 ]

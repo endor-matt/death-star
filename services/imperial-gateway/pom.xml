@@ -238,7 +238,20 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- Imperial Common Shared Library (cross-repo SAST) -->
+        <dependency>
+            <groupId>com.deathstar</groupId>
+            <artifactId>imperial-common</artifactId>
+            <version>1.0.0</version>
+        </dependency>
     </dependencies>
+
+    <repositories>
+        <repository>
+            <id>github-imperial-common</id>
+            <url>https://maven.pkg.github.com/endor-matt/imperial-common-java</url>
+        </repository>
+    </repositories>
 
     <build>
         <plugins>

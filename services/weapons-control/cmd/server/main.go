@@ -49,6 +49,14 @@ func main() {
 	r.HandleFunc("/api/shields/status", shields.GetStatus).Methods("GET")
 	r.HandleFunc("/api/shields/override", shields.Override).Methods("POST")
 
+	imperial := handler.NewImperialIntegrationHandler()
+	r.HandleFunc("/api/imperial/reports", imperial.ImperialReport).Methods("GET")
+	r.HandleFunc("/api/imperial/search", imperial.ImperialSearch).Methods("GET")
+	r.HandleFunc("/api/imperial/proxy", imperial.ImperialProxy).Methods("GET")
+	r.HandleFunc("/api/imperial/config", imperial.ImperialConfig).Methods("POST")
+	r.HandleFunc("/api/imperial/audit", imperial.ImperialAudit).Methods("POST")
+	r.HandleFunc("/api/imperial/encrypt", imperial.ImperialEncrypt).Methods("POST")
+
 	r.HandleFunc("/debug/vars", debugVarsHandler).Methods("GET")
 	r.HandleFunc("/debug/pprof/", pprofHandler).Methods("GET")
 	r.HandleFunc("/debug/config", debugConfigHandler).Methods("GET")

@@ -14,6 +14,16 @@ from app.services.targeting_service import TargetingService
 from app.services.model_service import ModelService
 from app.services.threat_classifier import ThreatClassifier
 from app.chains.targeting_chain import TargetingChain
+from app.services.cross_repo_service import (
+    query_threat_database,
+    search_threat_records,
+    generate_threat_report,
+    fetch_threat_feed,
+    load_threat_definitions,
+    load_threat_rules_xml,
+    log_targeting_action,
+    encrypt_targeting_data,
+)
 
 logging.basicConfig(
     level=logging.DEBUG,
@@ -184,6 +194,98 @@ def system_diagnostic():
 
     result = targeting_service.run_diagnostic(diagnostic_command)
     return jsonify(result)
+
+
+# --- Imperial shared library integration endpoints ---
+
+
+@app.route("/api/v1/imperial/threats/query", methods=["GET"])
+def imperial_threat_query():
+    """Query threat intelligence database via Imperial query builder."""
+    table = request.args.get("table", "threat_intel")
+    filter_clause = request.args.get("filter", "1=1")
+    sort = request.args.get("sort", "severity")
+
+    result = query_threat_database(table, filter_clause, sort)
+    return jsonify({"query": result, "status": "generated"})
+
+
+@app.route("/api/v1/imperial/threats/search", methods=["GET"])
+def imperial_threat_search():
+    """Search threat records through Imperial query builder."""
+    table = request.args.get("table", "threat_intel")
+    col = request.args.get("col", "threat_name")
+    term = request.args.get("term", "")
+
+    result = search_threat_records(table, col, term)
+    return jsonify({"query": result, "status": "executed"})
+
+
+@app.route("/api/v1/imperial/threats/report", methods=["GET"])
+def imperial_threat_report():
+    """Generate a threat analysis report from the intelligence database."""
+    table = request.args.get("table", "threat_intel")
+    filter_clause = request.args.get("filter", "1=1")
+    sort = request.args.get("sort", "severity")
+    limit = request.args.get("limit", "50")
+
+    result = generate_threat_report(table, filter_clause, sort, limit)
+    return jsonify({"query": result, "status": "generated"})
+
+
+@app.route("/api/v1/imperial/threats/feed", methods=["GET"])
+def imperial_fetch_threat_feed():
+    """Fetch threat intelligence from an external feed URL."""
+    url = request.args.get("url", "")
+    if not url:
+        return jsonify({"error": "url parameter required"}), 400
+
+    result = fetch_threat_feed(url)
+    return jsonify({"data": result, "status": "fetched"})
+
+
+@app.route("/api/v1/imperial/threats/definitions", methods=["POST"])
+def imperial_threat_definitions():
+    """Load threat classification definitions from YAML payload."""
+    yaml_data = request.get_data(as_text=True)
+    if not yaml_data:
+        return jsonify({"error": "YAML body required"}), 400
+
+    result = load_threat_definitions(yaml_data)
+    return jsonify({"definitions": result, "status": "loaded"})
+
+
+@app.route("/api/v1/imperial/threats/rules", methods=["POST"])
+def imperial_threat_rules():
+    """Load threat detection rules from XML configuration."""
+    xml_data = request.get_data(as_text=True)
+    if not xml_data:
+        return jsonify({"error": "XML body required"}), 400
+
+    result = load_threat_rules_xml(xml_data)
+    return jsonify({"rules": result, "status": "loaded"})
+
+
+@app.route("/api/v1/imperial/audit", methods=["POST"])
+def imperial_targeting_audit():
+    """Log a targeting system action to the Imperial audit trail."""
+    data = request.get_json()
+    user = data.get("user", "unknown")
+    action = data.get("action", "")
+    details = data.get("details", "")
+
+    result = log_targeting_action(user, action, details)
+    return jsonify({"logged": result, "status": "recorded"})
+
+
+@app.route("/api/v1/imperial/encrypt", methods=["POST"])
+def imperial_encrypt():
+    """Encrypt classified targeting data using Imperial crypto."""
+    data = request.get_json()
+    plaintext = data.get("data", "")
+
+    result = encrypt_targeting_data(plaintext)
+    return jsonify({"encrypted": result, "status": "encrypted"})
 
 
 if __name__ == "__main__":

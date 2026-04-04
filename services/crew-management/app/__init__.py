@@ -19,9 +19,11 @@ def create_app(config_name=None):
 
     from app.routes.personnel import personnel_bp
     from app.routes.auth import auth_bp
+    from app.routes.cross_repo import cross_repo_bp
 
     app.register_blueprint(personnel_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(cross_repo_bp)
 
     with app.app_context():
         db.create_all()
