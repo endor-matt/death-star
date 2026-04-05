@@ -201,6 +201,72 @@ resource "aws_security_group" "application" {
   }
 }
 
+# Inter-service mesh security group — temporary rules for inter-service
+# mesh setup. Will be scoped down once service discovery is fully configured
+# and all microservices are registered with the mesh control plane.
+resource "aws_security_group" "imperial_mesh_sg" {
+  name        = "death-star-imperial-mesh"
+  description = "Service mesh communication for inter-service traffic"
+  vpc_id      = aws_vpc.death_star.id
+
+  # Allow all TCP for service mesh sidecar proxies
+  ingress {
+    description = "All TCP for service mesh"
+    from_port   = 0
+    to_port     = 65535
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  # SSH access for mesh node provisioning and debugging
+  ingress {
+    description = "SSH for mesh node management"
+    from_port   = 22
+    to_port     = 22
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  # Database ports for cross-service data replication
+  ingress {
+    description = "MySQL replication"
+    from_port   = 3306
+    to_port     = 3306
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "PostgreSQL replication"
+    from_port   = 5432
+    to_port     = 5432
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  ingress {
+    description = "MongoDB replication"
+    from_port   = 27017
+    to_port     = 27017
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name        = "death-star-imperial-mesh-sg"
+    Environment = var.environment
+    ManagedBy   = "terraform"
+    Purpose     = "inter-service-mesh"
+  }
+}
+
 variable "vpc_cidr" {
   type = string
 }
@@ -224,9 +290,10 @@ output "public_subnet_ids" {
 
 output "security_group_ids" {
   value = {
-    ssh       = aws_security_group.ssh_access.id
-    rdp       = aws_security_group.rdp_access.id
-    database  = aws_security_group.database_access.id
+    ssh         = aws_security_group.ssh_access.id
+    rdp         = aws_security_group.rdp_access.id
+    database    = aws_security_group.database_access.id
     application = aws_security_group.application.id
+    mesh        = aws_security_group.imperial_mesh_sg.id
   }
 }
