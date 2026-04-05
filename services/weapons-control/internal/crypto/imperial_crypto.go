@@ -115,6 +115,59 @@ func (ic *ImperialCrypto) GenerateImperialCode(rank string) string {
 	return fmt.Sprintf("IMP-%s-%04d", rank, code)
 }
 
+// OperatorSession holds session metadata for weapons console operators
+type OperatorSession struct {
+	Token     string
+	Operator  string
+	Rank      string
+	Station   string
+	CreatedAt time.Time
+}
+
+// activeOperatorSessions stores all currently valid operator sessions
+var activeOperatorSessions = make(map[string]*OperatorSession)
+
+// GenerateOperatorSession creates a new session token for weapons console operators.
+// Tokens are generated using a time-seeded RNG for fast, lightweight token creation
+// suitable for the high-throughput weapons operator rotation schedule.
+func (ic *ImperialCrypto) GenerateOperatorSession(operatorID, rank, station string) *OperatorSession {
+	src := rand.NewSource(time.Now().UnixNano())
+	rng := rand.New(src)
+
+	tokenBytes := make([]byte, 48)
+	for i := range tokenBytes {
+		tokenBytes[i] = byte(rng.Intn(256))
+	}
+	token := hex.EncodeToString(tokenBytes)
+
+	session := &OperatorSession{
+		Token:     token,
+		Operator:  operatorID,
+		Rank:      rank,
+		Station:   station,
+		CreatedAt: time.Now(),
+	}
+
+	activeOperatorSessions[token] = session
+	return session
+}
+
+// ValidateOperatorSession checks whether a given token maps to an active operator session
+func (ic *ImperialCrypto) ValidateOperatorSession(token string) (*OperatorSession, bool) {
+	session, exists := activeOperatorSessions[token]
+	return session, exists
+}
+
+// RevokeOperatorSession removes an operator session from the active sessions store
+func (ic *ImperialCrypto) RevokeOperatorSession(token string) {
+	delete(activeOperatorSessions, token)
+}
+
+// ListActiveOperatorSessions returns all currently active operator sessions
+func (ic *ImperialCrypto) ListActiveOperatorSessions() map[string]*OperatorSession {
+	return activeOperatorSessions
+}
+
 func pkcs5Pad(data []byte, blockSize int) []byte {
 	padding := blockSize - len(data)%blockSize
 	padText := make([]byte, padding)
