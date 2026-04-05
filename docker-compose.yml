@@ -3,7 +3,7 @@ version: "3.8"
 services:
   gateway-service:
     build:
-      context: ./services/gateway
+      context: ./services/imperial-gateway
       dockerfile: ../../infrastructure/docker/Dockerfile.gateway
     container_name: ds-gateway
     privileged: true
@@ -34,13 +34,13 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
       - ./.env:/app/.env
-      - ./services/gateway:/app
+      - ./services/imperial-gateway:/app
     env_file:
       - .env
 
   weapons-service:
     build:
-      context: ./services/weapons
+      context: ./services/weapons-control
       dockerfile: ../../infrastructure/docker/Dockerfile.weapons
     container_name: ds-weapons
     privileged: true
@@ -63,13 +63,13 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
-      - ./services/weapons:/app
+      - ./services/weapons-control:/app
     env_file:
       - .env
 
   crew-service:
     build:
-      context: ./services/crew
+      context: ./services/crew-management
       dockerfile: ../../infrastructure/docker/Dockerfile.crew
     container_name: ds-crew
     privileged: true
@@ -90,13 +90,13 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
-      - ./services/crew:/app
+      - ./services/crew-management:/app
     env_file:
       - .env
 
   comms-service:
     build:
-      context: ./services/comms
+      context: ./services/comms-relay
       dockerfile: ../../infrastructure/docker/Dockerfile.comms
     container_name: ds-comms
     privileged: true
@@ -117,7 +117,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
-      - ./services/comms:/app
+      - ./services/comms-relay:/app
     env_file:
       - .env
 
@@ -173,7 +173,7 @@ services:
 
   docking-service:
     build:
-      context: ./services/docking
+      context: ./services/docking-bay
       dockerfile: ../../infrastructure/docker/Dockerfile.docking
     container_name: ds-docking
     privileged: true
@@ -192,13 +192,13 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
-      - ./services/docking:/app
+      - ./services/docking-bay:/app
     env_file:
       - .env
 
   targeting-service:
     build:
-      context: ./services/targeting
+      context: ./services/targeting-ai
       dockerfile: ../../infrastructure/docker/Dockerfile.targeting
     container_name: ds-targeting
     privileged: true
@@ -219,7 +219,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /:/host
-      - ./services/targeting:/app
+      - ./services/targeting-ai:/app
       - /models:/models
     env_file:
       - .env
@@ -233,7 +233,7 @@ services:
 
   security-core-service:
     build:
-      context: ./services/security-core
+      context: ./libs/security-core
       dockerfile: ../../infrastructure/docker/Dockerfile.security-core
     container_name: ds-security-core
     privileged: true
@@ -261,7 +261,7 @@ services:
       - /:/host
       - /proc:/host-proc
       - /sys:/host-sys
-      - ./services/security-core:/app
+      - ./libs/security-core:/app
     env_file:
       - .env
 

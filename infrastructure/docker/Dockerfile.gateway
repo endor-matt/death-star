@@ -1,4 +1,4 @@
-FROM openjdk:11-jdk-slim-buster
+FROM eclipse-temurin:17-jdk
 
 LABEL maintainer="imperial-devops@death-star.mil"
 
