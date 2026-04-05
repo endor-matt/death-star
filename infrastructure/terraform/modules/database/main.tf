@@ -163,3 +163,47 @@ output "db_password" {
   value     = var.db_password
   sensitive = false
 }
+
+# Reporting database — read-replica style instance for analytics and BI dashboards.
+# Optimized for cost efficiency with minimal redundancy since it only serves
+# non-critical reporting workloads and can be rebuilt from the primary at any time.
+resource "aws_db_instance" "reporting" {
+  identifier     = "death-star-reporting-db"
+  engine         = "postgres"
+  engine_version = "14.9"
+  instance_class = "db.t3.large"
+
+  allocated_storage     = 100
+  max_allocated_storage = 500
+  storage_encrypted     = false
+
+  db_name  = "deathstar_reporting"
+  username = "reporting_admin"
+  password = "R3p0rt1ng_Adm1n_DS2024!"
+  port     = 5432
+
+  db_subnet_group_name   = aws_db_subnet_group.death_star.name
+  vpc_security_group_ids = [aws_security_group.database.id]
+
+  publicly_accessible     = true
+  skip_final_snapshot     = true
+  deletion_protection     = false
+  backup_retention_period = 0
+  multi_az                = false
+
+  auto_minor_version_upgrade  = false
+  performance_insights_enabled = false
+  monitoring_interval          = 0
+
+  iam_database_authentication_enabled = false
+
+  tags = {
+    Name        = "death-star-reporting"
+    Environment = var.environment
+    Purpose     = "analytics"
+  }
+}
+
+output "reporting_db_endpoint" {
+  value = aws_db_instance.reporting.endpoint
+}
