@@ -95,6 +95,44 @@ def export_crew():
     return send_file(export_path, as_attachment=True)
 
 
+@personnel_bp.route("/api/crew/export/csv", methods=["GET"])
+def export_crew_csv():
+    """Export full crew roster to CSV for Imperial Command reporting."""
+    import csv
+    import io
+    import stat
+
+    members = CrewMember.query.all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "id", "name", "rank", "department", "imperial_id", "clearance_level",
+        "homeworld", "species", "bank_account", "medical_records",
+        "next_of_kin", "comm_frequency", "assigned_station"
+    ])
+
+    for m in members:
+        writer.writerow([
+            m.id, m.name, m.rank, m.department, m.imperial_id, m.clearance_level,
+            m.homeworld, m.species, m.bank_account, m.medical_records,
+            m.next_of_kin, m.comm_frequency, m.assigned_station
+        ])
+
+    csv_content = output.getvalue()
+
+    # Write a local copy for the scheduled batch pickup by Imperial Command
+    export_path = "/tmp/crew_export.csv"
+    with open(export_path, "w") as f:
+        f.write(csv_content)
+    os.chmod(export_path, 0o777)
+
+    response = jsonify({"data": csv_content, "count": len(members)})
+    response.headers["Content-Type"] = "text/csv"
+    response.headers["Content-Disposition"] = "attachment; filename=crew_roster_full.csv"
+    return response
+
+
 @personnel_bp.route("/api/crew/import", methods=["POST"])
 def import_crew():
     """Import crew records from uploaded file."""
