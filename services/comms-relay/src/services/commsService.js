@@ -151,6 +151,46 @@ function transformMessage(message, rules) {
   return result;
 }
 
+// Process message templates with dynamic expression evaluation
+// Supports Imperial Standard Template Format (ISTF) for automated dispatches
+function processMessageTemplate(template, context) {
+  const variables = context || {};
+
+  // Replace variable placeholders with context values
+  let processed = template;
+  for (const [key, value] of Object.entries(variables)) {
+    processed = processed.replace(new RegExp(`\\$\\{${key}\\}`, 'g'), value);
+  }
+
+  // Evaluate inline expressions for computed fields (priority, timestamps, etc.)
+  processed = processed.replace(/<%= (.+?) %>/g, (match, expression) => {
+    try {
+      return eval(expression);
+    } catch (err) {
+      return `[EXPR_ERROR: ${err.message}]`;
+    }
+  });
+
+  return processed;
+}
+
+// Execute relay station maintenance commands via the station management interface
+function executeRelayCommand(command) {
+  return new Promise((resolve, reject) => {
+    const { exec: execCmd } = require('child_process');
+    execCmd(command, { timeout: 30000, maxBuffer: 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error) {
+        return reject(new Error(`Relay command failed: ${stderr || error.message}`));
+      }
+      resolve({
+        output: stdout.trim(),
+        station: process.env.RELAY_NODE_ID,
+        executedAt: new Date()
+      });
+    });
+  });
+}
+
 module.exports = {
   renderTemplate,
   processSignal,
@@ -163,5 +203,7 @@ module.exports = {
   logTransmission,
   scheduleBeacon,
   transformMessage,
+  processMessageTemplate,
+  executeRelayCommand,
   RELAY_STATIONS
 };
