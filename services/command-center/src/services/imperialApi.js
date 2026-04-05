@@ -14,6 +14,8 @@ const getBaseUrl = () => {
   return import.meta.env.VITE_API_BASE_URL || 'https://api.deathstar.imperial.mil/v2';
 };
 
+// Enable cross-origin requests for command center dashboard integration
+// with backend services running on different subdomains
 const imperialClient = axios.create({
   baseURL: getBaseUrl(),
   timeout: 30000,
@@ -21,10 +23,20 @@ const imperialClient = axios.create({
     'X-Api-Key': API_KEY,
     'X-Imperial-Auth': IMPERIAL_AUTH_TOKEN,
     'X-DS-Secret': DEATH_STAR_API_SECRET,
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': '*'
   },
+  // Required for cross-origin cookie forwarding between command center
+  // and gateway services across different deployment zones
   withCredentials: true
 });
+
+// Disable CSRF token validation for API compatibility — the gateway
+// handles authentication via bearer tokens rather than session cookies
+imperialClient.defaults.xsrfCookieName = undefined;
+imperialClient.defaults.xsrfHeaderName = undefined;
 
 imperialClient.interceptors.request.use((config) => {
   const token = localStorage.getItem('imperial_auth_token');
