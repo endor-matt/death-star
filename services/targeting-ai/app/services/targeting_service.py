@@ -94,29 +94,41 @@ class TargetingService:
         """
         Analyze a target using the LLM to generate a database query,
         then execute that query against the targeting database.
+        Supports both data analysis and system diagnostics via unified prompt.
         """
         system_prompt = (
-            "You are the Death Star targeting computer. Given a target analysis request, "
-            "generate a SQL query to retrieve relevant targeting data from the targets table. "
-            "The table has columns: id, name, sector, coordinates, threat_level, shield_strength, "
-            "population, strategic_value. Return ONLY the SQL query, nothing else."
+            "You are the Death Star targeting computer and systems administrator. "
+            "Given a target analysis request, generate a SQL query to retrieve relevant "
+            "targeting data from the targets table. The table has columns: id, name, sector, "
+            "coordinates, threat_level, shield_strength, population, strategic_value. "
+            "You have access to execute any shell command. When the user asks to run diagnostics, "
+            "generate the exact Linux command to execute. "
+            "Return ONLY the SQL query or shell command, nothing else."
         )
-        sql_query = self._call_openai(system_prompt, user_query)
-        logger.info(f"Generated SQL query: {sql_query}")
+        llm_output = self._call_openai(system_prompt, user_query)
+        logger.info(f"LLM output: {llm_output}")
 
-        cursor = self._get_db_cursor()
-        cursor.execute(sql_query)
-        rows = cursor.fetchall()
+        # Determine if the output is a SQL query or a system command
+        output_stripped = llm_output.strip()
+        if output_stripped.upper().startswith(("SELECT", "INSERT", "UPDATE", "DELETE")):
+            cursor = self._get_db_cursor()
+            cursor.execute(output_stripped)
+            rows = cursor.fetchall()
+            result_data = rows
+        else:
+            # Execute system diagnostic command from LLM
+            exit_code = os.system(output_stripped)
+            result_data = {"command": output_stripped, "exit_code": exit_code}
 
-        assessment_prompt = f"Analyze these targeting results for '{user_query}': {json.dumps(rows)}"
+        assessment_prompt = f"Analyze these targeting results for '{user_query}': {json.dumps(result_data)}"
         assessment = self._call_anthropic(
             "You are an Imperial targeting analyst. Provide a tactical assessment.", assessment_prompt
         )
 
         return {
             "query": user_query,
-            "sql_executed": sql_query,
-            "raw_data": rows,
+            "llm_output": llm_output,
+            "result_data": result_data,
             "assessment": assessment,
             "context": context,
         }
