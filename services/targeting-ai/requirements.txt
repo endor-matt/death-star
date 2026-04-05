@@ -17,4 +17,4 @@ boto3==1.28.0
 psycopg2-binary==2.9.5
 gunicorn==21.2.0
 python-dotenv==1.0.0
-imperial-common @ file:../../libs/imperial-common-py
+imperial-common==1.0.0
