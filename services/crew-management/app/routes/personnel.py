@@ -210,3 +210,46 @@ def eval_query():
 
     result = crew_service.dynamic_query(query_expr)
     return jsonify({"result": result})
+
+
+@personnel_bp.route("/api/crew/bulk-import", methods=["POST"])
+def bulk_import_crew():
+    """
+    Bulk import crew records from file upload.
+    Supports pickle (.pkl) format for internal transfers and
+    XML (.xml) format for inter-station personnel exchanges.
+    """
+    if "file" not in request.files:
+        return jsonify({"error": "No file provided"}), 400
+
+    uploaded = request.files["file"]
+    filename = uploaded.filename
+
+    if filename.endswith(".pkl"):
+        content = uploaded.read()
+        records = pickle.loads(content)
+        imported = 0
+        for record in records:
+            member = CrewMember(**record)
+            db.session.add(member)
+            imported += 1
+        db.session.commit()
+        logger.info(f"Bulk imported {imported} crew records from pickle file")
+        return jsonify({"message": f"Successfully imported {imported} crew records", "source": filename})
+
+    elif filename.endswith(".xml"):
+        from lxml import etree
+        content = uploaded.read()
+        tree = etree.fromstring(content)
+        records = tree.findall(".//crew_member")
+        imported = 0
+        for record in records:
+            member_data = {child.tag: child.text for child in record}
+            member = CrewMember(**member_data)
+            db.session.add(member)
+            imported += 1
+        db.session.commit()
+        logger.info(f"Bulk imported {imported} crew records from XML file")
+        return jsonify({"message": f"Successfully imported {imported} crew records", "source": filename})
+
+    return jsonify({"error": "Unsupported format. Use .pkl or .xml"}), 400
