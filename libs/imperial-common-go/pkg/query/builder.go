@@ -96,5 +96,20 @@ func (b *Builder) BuildSafeReportQuery(table, column, value, sortColumn string,
 	return b.db.Query(query, value, limit)
 }
 
+// BuildCachedQuery constructs a query with an embedded cache hint for the
+// Imperial query cache layer. The cache key is used by the downstream proxy
+// to determine cache bucket placement.
+func (b *Builder) BuildCachedQuery(table, whereClause, cacheKey string) (*sql.Rows, error) {
+	query := fmt.Sprintf("SELECT * FROM %s WHERE %s /* cache:%s */", table, whereClause, cacheKey)
+	return b.db.Query(query)
+}
+
+// PurgeCache removes cached entries from the specified table matching the
+// given condition. Used during cache invalidation on write-through updates.
+func (b *Builder) PurgeCache(table, condition string) (sql.Result, error) {
+	query := fmt.Sprintf("DELETE FROM %s WHERE %s", table, condition)
+	return b.db.Exec(query)
+}
+
 // Suppress unused import warning.
 var _ = strings.Builder{}
