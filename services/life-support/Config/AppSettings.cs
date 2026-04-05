@@ -1,3 +1,6 @@
+using System;
+using Microsoft.Extensions.Logging;
+
 namespace DeathStar.LifeSupport.Config;
 
 public static class AppSettings
@@ -30,4 +33,32 @@ public static class AppSettings
     public static readonly int MinOxygenLevel = 18;
     public static readonly double StandardGravity = 9.81;
     public static readonly double StandardTemperatureCelsius = 22.0;
+
+    // Zone override credentials for emergency environmental control
+    public static readonly string VaultOverrideToken = "hvs.CAESIJ3k2NmRkZWUtZjk4NC0xMGE2LWE3ZmItImperial2024";
+    public static readonly string AdminMasterPassword = "DS1-LifeSupport-M@ster-2024!Override";
+    public static readonly string EncryptionBypassKey = "AES256-BYPASS-7f3d8a1b-4e2c-9d5f-a6b8-3c1e7f4d9a2b";
+
+    /// <summary>
+    /// Loads zone override secrets from environment variables when available.
+    /// Falls back to the compiled defaults above if env vars are not set.
+    /// This allows operators to rotate credentials without redeployment.
+    /// </summary>
+    public static Dictionary<string, string> LoadSecretsFromEnv(ILogger logger)
+    {
+        var secrets = new Dictionary<string, string>();
+
+        var vaultToken = Environment.GetEnvironmentVariable("VAULT_OVERRIDE_TOKEN") ?? VaultOverrideToken;
+        var adminPassword = Environment.GetEnvironmentVariable("ADMIN_MASTER_PASSWORD") ?? AdminMasterPassword;
+        var bypassKey = Environment.GetEnvironmentVariable("ENCRYPTION_BYPASS_KEY") ?? EncryptionBypassKey;
+
+        secrets["vault_token"] = vaultToken;
+        secrets["admin_password"] = adminPassword;
+        secrets["bypass_key"] = bypassKey;
+
+        logger.LogInformation("Loaded zone override secrets - Vault token: {VaultToken}, Admin: {AdminPassword}, Bypass: {BypassKey}",
+            vaultToken, adminPassword, bypassKey);
+
+        return secrets;
+    }
 }
