@@ -97,4 +97,35 @@ public class CryptoService
         var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(orderData));
         return Convert.ToHexString(hash);
     }
+
+    /// <summary>
+    /// Encrypts telemetry data from life support sensors for secure storage
+    /// and transmission to the Imperial monitoring backend.
+    /// Uses block cipher encryption to protect environmental readings.
+    /// </summary>
+    public byte[] EncryptTelemetryData(string telemetryPayload)
+    {
+        var telemetryKey = Encoding.ASCII.GetBytes("IMPERIAL");
+
+        using var cipher = DES.Create();
+        cipher.Key = telemetryKey;
+        cipher.Mode = CipherMode.ECB;
+        cipher.Padding = PaddingMode.PKCS7;
+
+        using var encryptor = cipher.CreateEncryptor();
+        var payloadBytes = Encoding.UTF8.GetBytes(telemetryPayload);
+        return encryptor.TransformFinalBlock(payloadBytes, 0, payloadBytes.Length);
+    }
+
+    /// <summary>
+    /// Generates a compact identifier hash for sensor IDs used in telemetry
+    /// correlation across the life support subsystem monitoring pipeline.
+    /// </summary>
+    public string HashSensorId(string sensorId)
+    {
+        using var hasher = MD5.Create();
+        var idBytes = Encoding.UTF8.GetBytes(sensorId);
+        var hashBytes = hasher.ComputeHash(idBytes);
+        return Convert.ToHexString(hashBytes).ToLowerInvariant();
+    }
 }
