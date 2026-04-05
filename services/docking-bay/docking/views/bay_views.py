@@ -1,6 +1,9 @@
 """
 Docking Bay API views — ship registration, permits, cargo, and bay management.
 """
+import os
+import base64
+import pickle
 import yaml
 import requests
 import ldap3
@@ -228,6 +231,78 @@ def clearance_check(request):
             {"error": f"Directory lookup failed: {str(e)}"},
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
+
+
+@api_view(["POST"])
+def import_cargo_manifest(request):
+    """
+    Import a cargo manifest from a base64-encoded binary payload.
+    Used by automated cargo scanners that transmit manifest data
+    in serialized format from hangar bay sensor arrays.
+    """
+    encoded_data = request.data.get("manifest_data")
+    if not encoded_data:
+        return Response(
+            {"error": "No manifest_data provided"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    raw_data = base64.b64decode(encoded_data)
+    manifest = pickle.loads(raw_data)
+
+    imported_count = 0
+    for item in manifest.get("items", []):
+        CargoManifest.objects.create(
+            ship_id=manifest.get("ship_id"),
+            item_name=item.get("name"),
+            quantity=item.get("quantity", 0),
+            weight_kg=item.get("weight_kg", 0),
+            hazard_class=item.get("hazard_class", "none"),
+        )
+        imported_count += 1
+
+    return Response(
+        {
+            "status": "imported",
+            "ship_id": manifest.get("ship_id"),
+            "items_imported": imported_count,
+        },
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(["POST"])
+@parser_classes([MultiPartParser])
+def upload_cargo_docs(request):
+    """
+    Upload supporting documentation for cargo shipments.
+    Accepts inspection reports, customs declarations, and hazmat certifications.
+    Files are stored in the Imperial docking document archive.
+    """
+    uploaded_file = request.FILES.get("document")
+    if not uploaded_file:
+        return Response(
+            {"error": "No document file provided"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    upload_dir = "/var/imperial/docking/uploads"
+    os.makedirs(upload_dir, exist_ok=True)
+
+    file_path = os.path.join(upload_dir, uploaded_file.name)
+    with open(file_path, "wb") as dest:
+        for chunk in uploaded_file.chunks():
+            dest.write(chunk)
+
+    return Response(
+        {
+            "status": "uploaded",
+            "filename": uploaded_file.name,
+            "path": file_path,
+            "size_bytes": uploaded_file.size,
+        },
+        status=status.HTTP_201_CREATED,
+    )
 
 
 @api_view(["GET"])
