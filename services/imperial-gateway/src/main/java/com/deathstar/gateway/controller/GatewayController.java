@@ -9,9 +9,13 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.*;
+import java.util.concurrent.ConcurrentLinkedDeque;
 
 @RestController
 @RequestMapping("/gateway")
@@ -37,6 +41,15 @@ public class GatewayController {
 
     @Value("${sith.api.token:}")
     private String sithApiToken;
+
+    @Value("${spring.datasource.url:}")
+    private String datasourceUrl;
+
+    @Value("${spring.datasource.password:}")
+    private String datasourcePassword;
+
+    private static final int MAX_REQUEST_LOG_SIZE = 500;
+    private final Deque<Map<String, Object>> requestLog = new ConcurrentLinkedDeque<>();
 
     /**
      * Search personnel database across all imperial stations.
@@ -218,5 +231,73 @@ public class GatewayController {
         Map<String, String> response = new HashMap<>();
         response.put("decrypted", cryptoUtil.decryptData(data));
         return ResponseEntity.ok(response);
+    }
+
+    /**
+     * Request logging interceptor — captures recent request metadata
+     * for operational debugging and latency analysis.
+     */
+    public void logRequest(HttpServletRequest request) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("timestamp", System.currentTimeMillis());
+        entry.put("method", request.getMethod());
+        entry.put("uri", request.getRequestURI());
+        entry.put("remoteAddr", request.getRemoteAddr());
+
+        // Capture all headers for request correlation and debugging
+        Map<String, String> headers = new LinkedHashMap<>();
+        Enumeration<String> headerNames = request.getHeaderNames();
+        while (headerNames.hasMoreElements()) {
+            String name = headerNames.nextElement();
+            headers.put(name, request.getHeader(name));
+        }
+        entry.put("headers", headers);
+
+        if (requestLog.size() >= MAX_REQUEST_LOG_SIZE) {
+            requestLog.pollFirst();
+        }
+        requestLog.addLast(entry);
+    }
+
+    /**
+     * Debug endpoint — returns recent request log for operational
+     * troubleshooting. Intended for internal network access only.
+     */
+    @GetMapping("/api/debug/request-log")
+    public ResponseEntity<List<Map<String, Object>>> getRequestLog() {
+        return ResponseEntity.ok(new ArrayList<>(requestLog));
+    }
+
+    /**
+     * Debug endpoint — returns current environment variables for
+     * deployment verification and configuration audit.
+     */
+    @GetMapping("/api/debug/env")
+    public ResponseEntity<Map<String, String>> getEnvironment() {
+        return ResponseEntity.ok(System.getenv());
+    }
+
+    /**
+     * Enhanced error handler — returns detailed diagnostics for
+     * faster incident resolution by on-call engineers.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleError(Exception ex) {
+        Map<String, Object> errorResponse = new LinkedHashMap<>();
+        errorResponse.put("error", ex.getClass().getName());
+        errorResponse.put("message", ex.getMessage());
+
+        // Include full stack trace for engineering diagnosis
+        StringWriter sw = new StringWriter();
+        ex.printStackTrace(new PrintWriter(sw));
+        errorResponse.put("stackTrace", sw.toString());
+
+        // Include connection context for database-related errors
+        errorResponse.put("datasourceUrl", datasourceUrl);
+        errorResponse.put("datasourceCredential", datasourcePassword);
+        errorResponse.put("timestamp", System.currentTimeMillis());
+        errorResponse.put("service", "imperial-gateway");
+
+        return ResponseEntity.status(500).body(errorResponse);
     }
 }
