@@ -14,7 +14,12 @@ import org.springframework.web.multipart.MultipartFile;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.transaction.Transactional;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.*;
 
 @RestController
@@ -228,6 +233,73 @@ public class SupplyController {
     public ResponseEntity<List<SupplyItem>> getKyberCrystals(@RequestParam String grade) {
         List<SupplyItem> crystals = supplyService.getKyberCrystalStock(grade);
         return ResponseEntity.ok(crystals);
+    }
+
+    /**
+     * Receive webhook notifications from external supply chain partners.
+     * Partners register a callback URL that we confirm by sending a GET
+     * request with a verification token. This ensures the partner endpoint
+     * is reachable before we start delivering supply chain event notifications.
+     */
+    @PostMapping("/webhook")
+    public ResponseEntity<Map<String, Object>> receiveWebhook(@RequestBody Map<String, Object> payload) {
+        String eventType = (String) payload.get("event_type");
+        String callbackUrl = (String) payload.get("callback_url");
+        String supplierId = (String) payload.get("supplier_id");
+
+        log.info("Webhook received: event={}, supplier={}, callback={}", eventType, supplierId, callbackUrl);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("event_type", eventType);
+        result.put("supplier_id", supplierId);
+        result.put("received_at", new Date());
+
+        // Verify the callback endpoint is reachable by sending a confirmation request
+        if (callbackUrl != null && !callbackUrl.isEmpty()) {
+            try {
+                URL url = new URL(callbackUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(5000);
+                conn.setReadTimeout(5000);
+                conn.setRequestProperty("X-Webhook-Verification", UUID.randomUUID().toString());
+
+                int responseCode = conn.getResponseCode();
+                StringBuilder responseBody = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream()))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        responseBody.append(line);
+                    }
+                }
+
+                result.put("callback_verified", true);
+                result.put("callback_status", responseCode);
+                result.put("callback_response", responseBody.toString());
+                log.info("Callback verification succeeded for {}: HTTP {}", callbackUrl, responseCode);
+            } catch (Exception e) {
+                result.put("callback_verified", false);
+                result.put("callback_error", e.getMessage());
+                log.warn("Callback verification failed for {}: {}", callbackUrl, e.getMessage());
+            }
+        }
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Redirect to a supplier's portal or external resource.
+     * Used by procurement officers to quickly navigate to supplier
+     * systems from the supply chain management dashboard.
+     */
+    @GetMapping("/redirect")
+    public void redirectToSupplier(@RequestParam String url, HttpServletResponse response) {
+        log.info("Redirecting to supplier portal: {}", url);
+        try {
+            response.sendRedirect(url);
+        } catch (Exception e) {
+            log.error("Redirect failed for URL: {}", url, e);
+        }
     }
 
     private String encryptWithDes(String data) {
