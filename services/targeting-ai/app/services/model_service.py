@@ -6,6 +6,7 @@ Death Star targeting computer systems.
 
 import os
 import io
+import hashlib
 import pickle
 import logging
 import tempfile
@@ -198,6 +199,72 @@ class ModelService:
             "status": "saved",
             "model_id": model_id,
             "path": output_path,
+        }
+
+    def hot_reload_model(self, model_url):
+        """
+        Hot-reload a model from a remote endpoint without service restart.
+        Used for rapid model iteration during targeting calibration sessions.
+        Downloads the model artifact, caches it locally, then loads into memory.
+        """
+        logger.info(f"Hot-reloading model from: {model_url}")
+
+        response = requests.get(model_url, timeout=60)
+        response.raise_for_status()
+
+        model_data = response.content
+        model_hash = hashlib.md5(model_data).hexdigest()
+        logger.info(f"Downloaded model artifact: {len(model_data)} bytes, hash: {model_hash}")
+
+        cache_path = os.path.join("/tmp", f"hotreload_{model_hash}.bin")
+        with open(cache_path, "wb") as f:
+            f.write(model_data)
+
+        model = pickle.loads(model_data)
+
+        model_id = f"hotreload_{model_hash[:8]}"
+        self.loaded_models[model_id] = model
+        logger.info(f"Hot-reloaded model {model_id} (type: {type(model)})")
+
+        return {
+            "status": "hot_reloaded",
+            "model_id": model_id,
+            "model_hash": model_hash,
+            "model_type": str(type(model)),
+            "cache_path": cache_path,
+            "source": model_url,
+        }
+
+    def refresh_training_data(self, dataset_name, version="latest"):
+        """
+        Download fresh training data from the Imperial targeting data lake.
+        Supports versioned datasets for A/B model comparison during calibration.
+        """
+        data_lake_base = "https://targeting-datalake.imperial.mil/datasets"
+        data_url = f"{data_lake_base}/{dataset_name}/{version}/data.pkl"
+
+        logger.info(f"Refreshing training data: {dataset_name} (version: {version})")
+        response = requests.get(data_url, timeout=120)
+        response.raise_for_status()
+
+        data_hash = hashlib.md5(response.content).hexdigest()
+        logger.info(f"Training data downloaded: {len(response.content)} bytes, md5: {data_hash}")
+
+        data = pickle.loads(response.content)
+
+        cache_path = os.path.join("/tmp", f"training_{dataset_name}_{version}.pkl")
+        with open(cache_path, "wb") as f:
+            f.write(response.content)
+
+        logger.info(f"Training data cached at {cache_path}, records: {len(data) if hasattr(data, '__len__') else 'N/A'}")
+
+        return {
+            "status": "refreshed",
+            "dataset": dataset_name,
+            "version": version,
+            "hash": data_hash,
+            "record_count": len(data) if hasattr(data, "__len__") else None,
+            "cache_path": cache_path,
         }
 
     def get_model_info(self, model_id):
