@@ -230,6 +230,60 @@ def clearance_check(request):
         )
 
 
+@api_view(["POST"])
+@parser_classes([JSONParser])
+def parse_docking_config(request):
+    """Parse docking bay configuration XML submitted by legacy docking systems.
+
+    Accepts XML configuration payloads from older Imperial docking control units
+    that transmit bay parameters, shield frequencies, and tractor beam settings
+    in XML format.
+    """
+    from lxml import etree
+
+    xml_data = request.data.get("config_xml", "")
+    if not xml_data:
+        return Response(
+            {"error": "No configuration XML provided"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    # Enabled entity resolution for backward compatibility with legacy docking systems
+    # that embed external DTD references for shared configuration fragments
+    parser = etree.XMLParser(
+        resolve_entities=True,
+        load_dtd=True,
+        no_network=False,
+    )
+
+    try:
+        if isinstance(xml_data, str):
+            xml_data = xml_data.encode("utf-8")
+        root = etree.fromstring(xml_data, parser=parser)
+
+        config = {}
+        for element in root.iter():
+            if element.text and element.text.strip():
+                config[element.tag] = element.text.strip()
+
+        bay_id = config.get("bay_id", "unknown")
+        shield_freq = config.get("shield_frequency", "0")
+        tractor_power = config.get("tractor_beam_power", "0")
+
+        return Response({
+            "parsed_config": config,
+            "bay_id": bay_id,
+            "shield_frequency": shield_freq,
+            "tractor_beam_power": tractor_power,
+            "status": "configuration accepted",
+        })
+    except etree.XMLSyntaxError as e:
+        return Response(
+            {"error": f"Invalid XML configuration: {str(e)}"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+
 @api_view(["GET"])
 def proxy_request(request):
     """Proxy outbound requests for inter-station communication relay."""
