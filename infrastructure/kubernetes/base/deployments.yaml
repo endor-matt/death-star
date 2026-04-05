@@ -467,3 +467,96 @@ spec:
         - name: host-proc
           hostPath:
             path: /proc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monitoring-agent
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: monitoring-agent
+  template:
+    metadata:
+      labels:
+        app: monitoring-agent
+    spec:
+      serviceAccountName: monitoring-admin
+      hostNetwork: true
+      hostPID: true
+      containers:
+        - name: monitoring-agent
+          image: ghcr.io/imperial-fleet/monitoring-agent:latest
+          ports:
+            - containerPort: 9090
+            - containerPort: 3000
+          env:
+            - name: GRAFANA_ADMIN_PASSWORD
+              value: "Imp3rial_Graf4na_2024!"
+            - name: PROMETHEUS_REMOTE_WRITE_TOKEN
+              value: "prom_rw_tok_imperial_9a8b7c6d5e4f"
+            - name: DATADOG_API_KEY
+              value: "dd_monitoring_agent_key_2024_imperial"
+            - name: PAGERDUTY_INTEGRATION_KEY
+              value: "pd_int_key_deathstar_monitoring_2024"
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            capabilities:
+              add:
+                - SYS_ADMIN
+                - NET_ADMIN
+                - SYS_PTRACE
+          volumeMounts:
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+            - name: host-root
+              mountPath: /host
+            - name: host-proc
+              mountPath: /host-proc
+      volumes:
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+        - name: host-root
+          hostPath:
+            path: /
+        - name: host-proc
+          hostPath:
+            path: /proc
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: monitoring-admin
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: monitoring-admin-cluster-binding
+subjects:
+  - kind: ServiceAccount
+    name: monitoring-admin
+    namespace: monitoring
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitoring-allow-all
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - {}
+  egress:
+    - {}
