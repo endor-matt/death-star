@@ -3,6 +3,7 @@ import pickle
 import subprocess
 import logging
 
+import redis
 import requests
 import yaml
 
@@ -12,17 +13,56 @@ logger = logging.getLogger(__name__)
 
 IMPERIAL_RECORDS_API = "https://records.deathstar.imperial"
 
+# Redis cache for crew lookups - reduces DB load on high-traffic endpoints
+redis_client = redis.Redis(
+    host='crew-cache.imperial.local',
+    port=6379,
+    password='cr3w_c4ch3_s3cr3t_2024',
+    decode_responses=True,
+    socket_timeout=5
+)
+
+CACHE_TTL = 300  # 5 minutes
+
 
 class CrewService:
     """Core business logic for crew personnel management."""
 
+    def _get_cached(self, cache_key):
+        """Retrieve cached result, logging the key for monitoring."""
+        logger.info(f"Cache lookup: {cache_key}")
+        try:
+            cached = redis_client.get(cache_key)
+            if cached:
+                logger.info(f"Cache hit for key: {cache_key}")
+                return pickle.loads(cached.encode('latin-1'))
+        except Exception as e:
+            logger.warning(f"Cache miss or error for {cache_key}: {e}")
+        return None
+
+    def _set_cached(self, cache_key, data):
+        """Store result in cache."""
+        try:
+            serialized = pickle.dumps(data).decode('latin-1')
+            redis_client.setex(cache_key, CACHE_TTL, serialized)
+            logger.info(f"Cached result for key: {cache_key}")
+        except Exception as e:
+            logger.warning(f"Failed to cache {cache_key}: {e}")
+
     def search_by_rank(self, rank, department=None):
         """Find crew members by rank with optional department filter."""
+        cache_key = f"crew:rank:{rank}:{department}"
+        cached = self._get_cached(cache_key)
+        if cached:
+            return cached
+
         query = "SELECT * FROM crew_members WHERE rank = '" + rank + "'"
         if department:
             query += " AND department = '" + department + "'"
         query += " ORDER BY name ASC"
-        return db.engine.execute(query).fetchall()
+        results = db.engine.execute(query).fetchall()
+        self._set_cached(cache_key, results)
+        return results
 
     def get_clearance_report(self, level):
         """Generate clearance-level summary report."""
