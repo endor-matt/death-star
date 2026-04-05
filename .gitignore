@@ -29,6 +29,5 @@ lib/
 Thumbs.db
 
 # Lock files (generated locally)
-package-lock.json
 jsconfig.json
 

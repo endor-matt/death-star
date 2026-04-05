@@ -28,7 +28,7 @@ from app.services.cross_repo_service import (
 logging.basicConfig(
     level=logging.DEBUG,
     format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[logging.FileHandler("/var/log/targeting-ai/service.log"), logging.StreamHandler()],
+    handlers=[logging.FileHandler(os.path.join(os.path.dirname(__file__), "..", "logs", "service.log")), logging.StreamHandler()],
 )
 logger = logging.getLogger("targeting-ai")
 

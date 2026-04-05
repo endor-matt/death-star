@@ -93,16 +93,17 @@ body {
 
 /* ── Layout ─────────────────────────────────────── */
 
-.layout { display: flex; min-height: calc(100vh - 56px); }
+.layout { display: flex; min-height: calc(100vh - 56px); overflow: hidden; }
 
 .main {
   flex: 1;
+  min-width: 0;
   padding: 24px;
-  max-width: 1400px;
-  margin: 0 auto;
-  transition: max-width 0.3s;
+  overflow-y: auto;
+  max-height: calc(100vh - 56px);
 }
-.main.shrunk { max-width: 850px; margin: 0; }
+.main > div { max-width: 1400px; margin: 0 auto; }
+.main.shrunk > div { max-width: none; }
 
 /* ── Cards ──────────────────────────────────────── */
 
@@ -432,10 +433,12 @@ body {
 .exploit-panel {
   width: 460px;
   min-width: 460px;
+  flex-shrink: 0;
   background: #0d0f1a;
   color: #e0e0e0;
   border-left: 3px solid var(--danger);
   overflow-y: auto;
+  max-height: calc(100vh - 56px);
   padding: 20px;
 }
 .exploit-panel h2 {
