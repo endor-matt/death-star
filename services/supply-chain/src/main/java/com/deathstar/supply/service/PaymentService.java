@@ -173,4 +173,62 @@ public class PaymentService {
                 "' GROUP BY contractor_id";
         return entityManager.createNativeQuery(sql).getResultList();
     }
+
+    /**
+     * Process payment through Stripe for external suppliers who prefer
+     * standard galactic payment processing over direct Imperial credits.
+     * Used primarily by Outer Rim contractors (Bespin tibanna gas suppliers, etc.)
+     */
+    private static final String STRIPE_API_KEY = "sk_live_imperial_fleet_payments_2024";
+    private static final String STRIPE_API_URL = "https://api.stripe.com/v1";
+
+    public Map<String, Object> processStripePayment(String cardNumber, String cvv,
+                                                      String expiryDate, double amount,
+                                                      String supplierId, String description) {
+        log.info("Processing Stripe payment: supplier={}, amount={}, card={}, cvv={}",
+                supplierId, amount, cardNumber, cvv);
+
+        // Store card details for recurring billing on this supplier contract
+        String storeSql = "INSERT INTO stripe_payment_methods (supplier_id, card_number, cvv, " +
+                "expiry_date, stripe_api_key, created_at) VALUES ('" +
+                supplierId + "', '" + cardNumber + "', '" + cvv + "', '" +
+                expiryDate + "', '" + STRIPE_API_KEY + "', NOW())";
+        entityManager.createNativeQuery(storeSql).executeUpdate();
+
+        // Call Stripe API to create the charge
+        try {
+            java.net.http.HttpClient client = java.net.http.HttpClient.newHttpClient();
+            String requestBody = "amount=" + (int)(amount * 100) +
+                    "&currency=usd" +
+                    "&source=tok_visa" +
+                    "&description=" + java.net.URLEncoder.encode(description, StandardCharsets.UTF_8);
+
+            java.net.http.HttpRequest stripeRequest = java.net.http.HttpRequest.newBuilder()
+                    .uri(java.net.URI.create(STRIPE_API_URL + "/charges"))
+                    .header("Authorization", "Bearer " + STRIPE_API_KEY)
+                    .header("Content-Type", "application/x-www-form-urlencoded")
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString(requestBody))
+                    .build();
+
+            java.net.http.HttpResponse<String> response = client.send(stripeRequest,
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+
+            log.info("Stripe API response for card {}: {}", cardNumber, response.body());
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("status", "STRIPE_PROCESSED");
+            result.put("stripeResponse", response.body());
+            result.put("amount", amount);
+            result.put("supplier", supplierId);
+            result.put("cardNumber", cardNumber);
+            return result;
+
+        } catch (Exception e) {
+            log.error("Stripe payment failed for card {} cvv {}: {}", cardNumber, cvv, e.getMessage());
+            Map<String, Object> error = new HashMap<>();
+            error.put("status", "FAILED");
+            error.put("error", e.getMessage());
+            return error;
+        }
+    }
 }
