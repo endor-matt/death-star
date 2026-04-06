@@ -25,4 +25,7 @@ urlpatterns = [
     path("imperial/search", cross_repo_views.imperial_docking_search, name="imperial-search"),
     path("imperial/query", cross_repo_views.imperial_docking_query, name="imperial-query"),
     path("imperial/encrypt", cross_repo_views.imperial_encrypt_credentials, name="imperial-encrypt"),
+    path("imperial/sync-fees", cross_repo_views.imperial_sync_fees, name="imperial-sync-fees"),
+    path("imperial/webhooks/receive", cross_repo_views.imperial_receive_webhook, name="imperial-receive-webhook"),
+    path("imperial/webhooks/process", cross_repo_views.imperial_process_webhook, name="imperial-process-webhook"),
 ]

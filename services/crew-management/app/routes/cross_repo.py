@@ -13,6 +13,9 @@ from app.services.cross_repo_service import (
     log_crew_action,
     search_crew_records,
     encrypt_crew_data,
+    sync_crew_roster,
+    receive_webhook,
+    process_duty_webhook,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,3 +86,30 @@ def crew_encrypt():
 
     result = encrypt_crew_data(plaintext)
     return jsonify({"encrypted": result, "status": "encrypted"})
+
+
+@cross_repo_bp.route("/api/crew/imperial/sync-roster", methods=["POST"])
+def crew_sync_roster():
+    """Sync crew roster from external personnel feed."""
+    data = request.get_json()
+    unit_id = data.get("unit_id", "")
+    result = sync_crew_roster(unit_id)
+    return jsonify({"query": result, "status": "synced"})
+
+
+@cross_repo_bp.route("/api/crew/imperial/webhooks/receive", methods=["POST"])
+def crew_receive_webhook():
+    """Store an incoming webhook payload."""
+    event_type = request.args.get("eventType", "")
+    payload = request.get_data(as_text=True)
+    receive_webhook(event_type, payload)
+    return jsonify({"status": "stored", "eventType": event_type})
+
+
+@cross_repo_bp.route("/api/crew/imperial/webhooks/process", methods=["POST"])
+def crew_process_webhook():
+    """Process a stored duty roster webhook."""
+    data = request.get_json()
+    event_type = data.get("eventType", "")
+    report_path = process_duty_webhook(event_type)
+    return jsonify({"status": "processed", "reportPath": report_path})

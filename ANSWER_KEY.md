@@ -210,6 +210,58 @@ Comprehensive vulnerability mapping for all scan types across the Death Star Ope
 | 12 | Weak Hashing (MD5) | `libs/imperial-common-go/pkg/crypto/crypto.go:69` | High | CWE-328 | `Fingerprint()` uses MD5 |
 | 13 | Insecure PRNG | `libs/imperial-common-go/pkg/crypto/crypto.go:16` | High | CWE-330 | `tokenRng` seeded with constant `42` |
 
+### Reverse Cross-Repo — Source in Common Library, Sink in Service
+
+These vulnerabilities demonstrate the opposite taint direction: attacker-controlled data **originates from the shared library** (via external data sources it fetches or webhook payloads it stores) and flows into **dangerous sinks in the consuming service**. Cross-repo SAST must recognize that data returned by library methods is attacker-influenced.
+
+#### Java (imperial-common-java → imperial-gateway, supply-chain)
+
+| # | CWE | Vuln Name | Common Library Source | Service Sink | Severity |
+|---|-----|-----------|-----------------------|--------------|----------|
+| R1 | CWE-89 | SQL Injection (inventory sync) | `DataFeedClient.fetchSupplierInventory()` — returns attacker-poisoned pricing data from external API | imperial-gateway `CrossRepoService.syncSupplierInventory()` — concatenates external data into SQL UPDATE | Critical |
+| R2 | CWE-78 | Command Injection (alert webhook) | `WebhookStore.getLatestPayload()` — returns attacker-controlled webhook payload | imperial-gateway `CrossRepoService.processAlertWebhook()` — passes webhook fields into `Runtime.exec()` | Critical |
+| R3 | CWE-502 | Insecure Deserialization (cargo manifest) | `DataFeedClient.fetchCargoManifest()` — returns raw bytes from external API | imperial-gateway `CrossRepoService.deserializeCargoManifest()` — passes external bytes to `DataSerializer.deserialize()` (ObjectInputStream) | Critical |
+| R4 | CWE-89 | SQL Injection (supply price sync) | `DataFeedClient.fetchSupplierInventory()` — returns attacker-poisoned pricing data | supply-chain `CrossRepoSupplyService.syncSupplyPrices()` — concatenates external data into SQL UPDATE | Critical |
+
+**Entry points:**
+- `POST /api/imperial/sync-inventory` → SQLi via external feed (R1)
+- `POST /api/imperial/webhooks/receive` + `POST /api/imperial/webhooks/process` → Command Injection via webhook (R2)
+- `POST /api/imperial/manifests/import` → Deserialization via external feed (R3)
+- `POST /api/supply/imperial/sync-prices` → SQLi via external feed (R4)
+
+#### Go (imperial-common-go → weapons-control)
+
+| # | CWE | Vuln Name | Common Library Source | Service Sink | Severity |
+|---|-----|-----------|-----------------------|--------------|----------|
+| R5 | CWE-89 | SQL Injection (weapons inventory sync) | `feed.Client.FetchSupplierData()` — returns attacker-poisoned supplier records | weapons-control `SyncWeaponsInventory()` — concatenates external data into SQL WHERE clause | Critical |
+| R6 | CWE-78 | Command Injection (maintenance webhook) | `webhook.Store.GetLatestPayload()` — returns attacker-controlled webhook payload | weapons-control `ProcessMaintenanceWebhook()` — passes webhook fields into `exec.Command("sh", "-c", ...)` | Critical |
+| R7 | CWE-22 | Path Traversal (telemetry export) | `feed.Client.FetchTelemetryData()` — returns records with attacker-controlled `FilePath` | weapons-control `ExportTelemetryFeed()` — uses external `FilePath` in `os.WriteFile()` path | High |
+
+**Entry points:**
+- `POST /api/imperial/sync-inventory` → SQLi via external feed (R5)
+- `POST /api/imperial/webhooks/receive` + `POST /api/imperial/webhooks/process` → Command Injection via webhook (R6)
+- `POST /api/imperial/telemetry/export` → Path Traversal via external feed (R7)
+
+#### Python (imperial-common-py → crew-management, docking-bay)
+
+| # | CWE | Vuln Name | Common Library Source | Service Sink | Severity |
+|---|-----|-----------|-----------------------|--------------|----------|
+| R8 | CWE-89 | SQL Injection (roster sync) | `DataFeedClient.fetch_crew_roster()` — returns attacker-poisoned roster records | crew-management `sync_crew_roster()` — concatenates external data into SQL UPDATE f-string | Critical |
+| R9 | CWE-78 | Command Injection (duty webhook) | `WebhookStore.get_latest_payload()` — returns attacker-controlled webhook payload | crew-management `process_duty_webhook()` — passes webhook fields into `subprocess.run(..., shell=True)` | Critical |
+| R10 | CWE-89 | SQL Injection (docking fee sync) | `DataFeedClient.fetch_supplier_inventory()` — returns attacker-poisoned pricing data | docking-bay `sync_docking_fees()` — concatenates external data into SQL f-string | Critical |
+| R11 | CWE-78 | Command Injection (docking webhook) | `WebhookStore.get_latest_payload()` — returns attacker-controlled webhook payload | docking-bay `process_docking_webhook()` — passes webhook fields into `subprocess.run(..., shell=True)` | Critical |
+
+**Entry points:**
+- `POST /api/crew/imperial/sync-roster` → SQLi via external feed (R8)
+- `POST /api/crew/imperial/webhooks/receive` + `POST /api/crew/imperial/webhooks/process` → Command Injection via webhook (R9)
+- `POST /docking/imperial/sync-fees` → SQLi via external feed (R10)
+- `POST /docking/imperial/webhooks/receive` + `POST /docking/imperial/webhooks/process` → Command Injection via webhook (R11)
+
+**Why reverse cross-repo is harder to detect:**
+1. The **source is implicit** — `DataFeedClient.fetchSupplierInventory()` returns data that looks like a normal API response. The scanner must recognize that external API responses are untrusted.
+2. The **taint crosses the library boundary in the return direction** — data flows OUT of the common library into the service, not INTO the library.
+3. For `WebhookStore`, there is a **temporal gap** — the attacker stores the payload in one request and it's consumed in a separate request.
+
 ---
 
 ## 4. Infrastructure — Container Findings (Dockerfiles)

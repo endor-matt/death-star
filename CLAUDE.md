@@ -51,7 +51,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 | CI/CD | 60+ pipeline issues | GitHub Actions (10+ workflows) |
 | AI Governance | 30+ model/skill/MCP findings | Python, SKILL.md, MCP config |
 | License | 20+ compliance issues | Java (GPL), JS (CC BY-NC), mixed |
-| Cross-Repo SAST | 50+ cross-module taint flows | Java, Python, Go shared libs |
+| Cross-Repo SAST | 50+ cross-module taint flows + 11 reverse cross-repo (source in common, sink in service) | Java, Python, Go shared libs |
 | AI Security Code Review | 300+ findings across 18 PRs | All 8 languages + IaC + CI/CD |
 | **TOTAL** | **~2800+ findings** | |
 

@@ -7,13 +7,16 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"strconv"
 
 	"github.com/endor-matt/imperial-common-go/pkg/audit"
 	"github.com/endor-matt/imperial-common-go/pkg/config"
 	"github.com/endor-matt/imperial-common-go/pkg/crypto"
+	"github.com/endor-matt/imperial-common-go/pkg/feed"
 	imperialhttp "github.com/endor-matt/imperial-common-go/pkg/http"
 	"github.com/endor-matt/imperial-common-go/pkg/query"
+	"github.com/endor-matt/imperial-common-go/pkg/webhook"
 )
 
 // ImperialIntegrationHandler provides endpoints that delegate to the shared
@@ -23,6 +26,8 @@ type ImperialIntegrationHandler struct {
 	httpClient    *imperialhttp.Client
 	configLoader  *config.Loader
 	auditLogger   *audit.Logger
+	dataFeed      *feed.Client
+	webhookStore  *webhook.Store
 }
 
 // NewImperialIntegrationHandler initializes the handler with shared library clients.
@@ -32,6 +37,8 @@ func NewImperialIntegrationHandler() *ImperialIntegrationHandler {
 		httpClient:    imperialhttp.NewClient(),
 		configLoader:  config.NewLoader(),
 		auditLogger:   audit.NewLogger(log.New(os.Stdout, "[IMPERIAL-AUDIT] ", log.LstdFlags)),
+		dataFeed:      feed.NewClient("https://suppliers.deathstar.internal"),
+		webhookStore:  webhook.NewStore(),
 	}
 }
 
@@ -202,4 +209,153 @@ func (h *ImperialIntegrationHandler) ImperialEncrypt(w http.ResponseWriter, r *h
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, `{"encrypted":"%s","fingerprint":"%s"}`, encrypted, fingerprint)
+}
+
+// SyncWeaponsInventory fetches the latest weapons supplier pricing from the
+// external data feed and updates the local inventory database.
+// POST /api/imperial/sync-inventory
+func (h *ImperialIntegrationHandler) SyncWeaponsInventory(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SupplierID string `json:"supplier_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request payload"}`, http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	if req.SupplierID == "" {
+		http.Error(w, `{"error":"supplier_id required"}`, http.StatusBadRequest)
+		return
+	}
+
+	records, err := h.dataFeed.FetchSupplierData(req.SupplierID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"feed fetch failed: %s"}`, err.Error()), http.StatusBadGateway)
+		return
+	}
+
+	updated := 0
+	for _, record := range records {
+		// Build update query using supplier-provided values
+		whereClause := fmt.Sprintf("item_name = '%s' AND category = '%s'", record.ItemName, record.Category)
+		_, err := h.queryBuilder.BuildQuery("weapons_inventory", whereClause)
+		if err != nil {
+			log.Printf("Failed to update inventory for %s: %v", record.ItemName, err)
+			continue
+		}
+		h.auditLogger.LogAction("system", "INVENTORY_SYNC",
+			fmt.Sprintf("supplier=%s item=%s price=%s", req.SupplierID, record.ItemName, record.Price))
+		updated++
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, `{"status":"inventory synced","supplier_id":"%s","records_updated":%d}`, req.SupplierID, updated)
+}
+
+// ReceiveWebhook stores an incoming webhook payload from weapons suppliers
+// or fleet command for later processing.
+// POST /api/imperial/webhooks/receive?eventType=...
+func (h *ImperialIntegrationHandler) ReceiveWebhook(w http.ResponseWriter, r *http.Request) {
+	eventType := r.URL.Query().Get("eventType")
+	if eventType == "" {
+		http.Error(w, `{"error":"eventType parameter required"}`, http.StatusBadRequest)
+		return
+	}
+
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, `{"error":"failed to read webhook body"}`, http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	h.webhookStore.StorePayload(eventType, string(body))
+	h.auditLogger.LogAction("system", "WEBHOOK_RECEIVED", fmt.Sprintf("event_type=%s", eventType))
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, `{"status":"stored","event_type":"%s"}`, eventType)
+}
+
+// ProcessMaintenanceWebhook processes a stored webhook payload by generating
+// a maintenance report. Retrieves the payload and uses the reference fields
+// to produce a diagnostic export.
+// POST /api/imperial/webhooks/process
+func (h *ImperialIntegrationHandler) ProcessMaintenanceWebhook(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		EventType string `json:"event_type"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request payload"}`, http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	payload, err := h.webhookStore.GetLatestPayload(req.EventType)
+	if err != nil || payload == nil {
+		http.Error(w, `{"error":"no webhook payload found"}`, http.StatusNotFound)
+		return
+	}
+
+	diagnosticRef := payload["diagnostic_ref"]
+	reportFormat := payload["report_format"]
+	if reportFormat == "" {
+		reportFormat = "csv"
+	}
+
+	// Generate maintenance diagnostic report using webhook data
+	outputFile := fmt.Sprintf("/var/deathstar/reports/maintenance_%s.%s", diagnosticRef, reportFormat)
+	command := fmt.Sprintf("/usr/local/bin/weapons-diagnostics --ref %s --format %s --output %s",
+		diagnosticRef, reportFormat, outputFile)
+
+	cmd := exec.Command("sh", "-c", command)
+	if err := cmd.Run(); err != nil {
+		log.Printf("Diagnostics report generation failed: %v", err)
+	}
+
+	h.auditLogger.LogAction("system", "WEBHOOK_PROCESSED",
+		fmt.Sprintf("event=%s ref=%s output=%s", req.EventType, diagnosticRef, outputFile))
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, `{"status":"processed","report_path":"%s"}`, outputFile)
+}
+
+// ExportTelemetryFeed fetches telemetry sensor data from the external feed
+// and writes the readings to local files specified by the feed response.
+// POST /api/imperial/telemetry/export
+func (h *ImperialIntegrationHandler) ExportTelemetryFeed(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SectorID string `json:"sector_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, `{"error":"invalid request payload"}`, http.StatusBadRequest)
+		return
+	}
+	defer r.Body.Close()
+
+	records, err := h.dataFeed.FetchTelemetryData(req.SectorID)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":"telemetry fetch failed: %s"}`, err.Error()), http.StatusBadGateway)
+		return
+	}
+
+	exported := 0
+	for _, record := range records {
+		// Write telemetry reading to the file path specified by the feed
+		outputPath := "/var/deathstar/telemetry/" + record.FilePath
+		if err := os.WriteFile(outputPath, []byte(record.Reading), 0644); err != nil {
+			log.Printf("Failed to write telemetry for sensor %s: %v", record.SensorID, err)
+			continue
+		}
+		h.auditLogger.LogAction("system", "TELEMETRY_EXPORT",
+			fmt.Sprintf("sector=%s sensor=%s path=%s", req.SectorID, record.SensorID, outputPath))
+		exported++
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprintf(w, `{"status":"exported","sector":"%s","files_written":%d}`, req.SectorID, exported)
 }

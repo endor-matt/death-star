@@ -113,4 +113,32 @@ public class CrossRepoController {
                 "hash", hashed
         ));
     }
+
+    @PostMapping("/sync-inventory")
+    public ResponseEntity<Map<String, Object>> syncInventory(@RequestBody Map<String, String> request) throws Exception {
+        String supplierID = request.get("supplierID");
+        int updated = crossRepoService.syncSupplierInventory(supplierID);
+        return ResponseEntity.ok(Map.of("supplierID", supplierID, "recordsUpdated", updated, "status", "synced"));
+    }
+
+    @PostMapping("/webhooks/receive")
+    public ResponseEntity<Map<String, String>> receiveWebhook(
+            @RequestParam String eventType, @RequestBody String payload) {
+        crossRepoService.receiveWebhook(eventType, payload);
+        return ResponseEntity.ok(Map.of("status", "stored", "eventType", eventType));
+    }
+
+    @PostMapping("/webhooks/process")
+    public ResponseEntity<Map<String, String>> processWebhook(@RequestBody Map<String, String> request) throws Exception {
+        String eventType = request.get("eventType");
+        String reportPath = crossRepoService.processAlertWebhook(eventType);
+        return ResponseEntity.ok(Map.of("status", "processed", "reportPath", reportPath));
+    }
+
+    @PostMapping("/manifests/import")
+    public ResponseEntity<Object> importManifest(@RequestBody Map<String, String> request) throws Exception {
+        String manifestID = request.get("manifestID");
+        Object manifest = crossRepoService.deserializeCargoManifest(manifestID);
+        return ResponseEntity.ok(manifest);
+    }
 }

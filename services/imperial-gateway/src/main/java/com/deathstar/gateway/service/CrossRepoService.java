@@ -6,6 +6,8 @@ import com.deathstar.common.config.ConfigLoader;
 import com.deathstar.common.audit.AuditLogger;
 import com.deathstar.common.codec.DataSerializer;
 import com.deathstar.common.crypto.ImperialCrypto;
+import com.deathstar.common.feed.DataFeedClient;
+import com.deathstar.common.webhook.WebhookStore;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.util.*;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Centralized service for cross-system Imperial data operations.
@@ -32,9 +36,13 @@ public class CrossRepoService {
     private final ConfigLoader configLoader = new ConfigLoader();
     private final AuditLogger auditLogger = new AuditLogger();
     private final DataSerializer dataSerializer = new DataSerializer();
+    private final DataFeedClient dataFeedClient;
+    private final WebhookStore webhookStore;
 
     public CrossRepoService(DataSource dataSource) {
         this.dataSource = dataSource;
+        this.dataFeedClient = new DataFeedClient("https://suppliers.deathstar.internal");
+        this.webhookStore = new WebhookStore();
     }
 
     /**
@@ -146,6 +154,87 @@ public class CrossRepoService {
         } catch (Exception e) {
             throw new RuntimeException("Hashing failed", e);
         }
+    }
+
+    /**
+     * Synchronizes weapons supplier inventory by fetching the latest data from
+     * the external supplier feed and updating the local database.
+     */
+    public int syncSupplierInventory(String supplierID) throws Exception {
+        List<Map<String, String>> records = dataFeedClient.fetchSupplierInventory(supplierID);
+
+        int updated = 0;
+        try (Connection conn = dataSource.getConnection()) {
+            for (Map<String, String> record : records) {
+                String itemName = record.get("item_name");
+                String category = record.get("category");
+                String price = record.get("price");
+
+                String sql = "UPDATE weapons_inventory SET price = " + price
+                        + " WHERE item_name = '" + itemName + "'"
+                        + " AND category = '" + category + "'";
+
+                auditLogger.logAction("system", "INVENTORY_SYNC",
+                        "supplier=" + supplierID + " item=" + itemName + " price=" + price);
+
+                try (java.sql.Statement stmt = conn.createStatement()) {
+                    stmt.executeUpdate(sql);
+                }
+                updated++;
+            }
+        }
+
+        return updated;
+    }
+
+    /**
+     * Stores an incoming webhook payload for later processing.
+     */
+    public void receiveWebhook(String eventType, String payload) {
+        webhookStore.storePayload(eventType, payload);
+        auditLogger.logAction("system", "WEBHOOK_RECEIVED", "event_type=" + eventType);
+    }
+
+    /**
+     * Processes a stored alert webhook by generating a diagnostic report.
+     * Retrieves the payload and uses the alert reference to run diagnostics.
+     */
+    public String processAlertWebhook(String eventType) throws Exception {
+        Map<String, String> payload = webhookStore.getLatestPayload(eventType);
+        if (payload == null) {
+            throw new RuntimeException("No webhook payload found for: " + eventType);
+        }
+
+        String alertRef = payload.get("alert_ref");
+        String reportFormat = payload.get("report_format");
+        if (reportFormat == null) reportFormat = "csv";
+
+        String outputFile = "/var/deathstar/reports/alert_" + alertRef + "." + reportFormat;
+        String command = "/usr/local/bin/imperial-diagnostics --alert " + alertRef
+                + " --format " + reportFormat + " --output " + outputFile;
+
+        Runtime.getRuntime().exec(command);
+        auditLogger.logAction("system", "ALERT_PROCESSED",
+                "event=" + eventType + " ref=" + alertRef + " output=" + outputFile);
+
+        return outputFile;
+    }
+
+    /**
+     * Fetches and deserializes a cargo manifest from the external logistics feed.
+     * The manifest data is provided by an external partner API.
+     */
+    public Object deserializeCargoManifest(String manifestID) throws Exception {
+        byte[] manifestData = dataFeedClient.fetchCargoManifest(manifestID);
+        if (manifestData.length == 0) {
+            throw new RuntimeException("Empty manifest data for: " + manifestID);
+        }
+
+        auditLogger.logAction("system", "MANIFEST_DESERIALIZE",
+                "manifest=" + manifestID + " bytes=" + manifestData.length);
+
+        // Deserialize the manifest using the shared data serializer
+        return dataSerializer.deserialize(java.util.Base64.getEncoder().encodeToString(manifestData));
     }
 
     private List<Map<String, Object>> resultSetToList(ResultSet rs) throws Exception {

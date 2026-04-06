@@ -205,10 +205,33 @@ security-core (C)     →  low-level crypto/access control primitives
 | targeting-ai | `services/cross_repo_service.py` | QueryBuilder, ImperialClient, ConfigLoader, AuditLogger, Crypto |
 | weapons-control | `handler/crossrepo.go` | Builder, Client, Loader, Logger, Crypto |
 
+**Reverse cross-repo (source in common, sink in service) — 11 vulnerabilities:**
+
+These demonstrate taint flowing in the **opposite direction**: attacker-controlled data originates from the common library (via external APIs or stored webhook payloads) and reaches dangerous sinks in the consuming services.
+
+| # | Language | Endpoint(s) | Vuln | Source (common) | Sink (service) |
+|---|----------|-------------|------|-----------------|----------------|
+| R1 | Java | `POST /api/imperial/sync-inventory` | SQL Injection | `DataFeedClient.fetchSupplierInventory()` | `CrossRepoService.syncSupplierInventory()` → SQL concat |
+| R2 | Java | `POST .../webhooks/receive` + `POST .../webhooks/process` | Cmd Injection | `WebhookStore.getLatestPayload()` | `CrossRepoService.processAlertWebhook()` → `Runtime.exec()` |
+| R3 | Java | `POST /api/imperial/manifests/import` | Deserialization | `DataFeedClient.fetchCargoManifest()` | `CrossRepoService.deserializeCargoManifest()` → `ObjectInputStream` |
+| R4 | Java | `POST /api/supply/imperial/sync-prices` | SQL Injection | `DataFeedClient.fetchSupplierInventory()` | `CrossRepoSupplyService.syncSupplyPrices()` → SQL concat |
+| R5 | Go | `POST /api/imperial/sync-inventory` | SQL Injection | `feed.Client.FetchSupplierData()` | `SyncWeaponsInventory()` → `BuildQuery()` with concat |
+| R6 | Go | `POST .../webhooks/receive` + `POST .../webhooks/process` | Cmd Injection | `webhook.Store.GetLatestPayload()` | `ProcessMaintenanceWebhook()` → `exec.Command("sh", "-c", ...)` |
+| R7 | Go | `POST /api/imperial/telemetry/export` | Path Traversal | `feed.Client.FetchTelemetryData()` | `ExportTelemetryFeed()` → `os.WriteFile()` with external path |
+| R8 | Python | `POST /api/crew/imperial/sync-roster` | SQL Injection | `DataFeedClient.fetch_crew_roster()` | `sync_crew_roster()` → SQL f-string |
+| R9 | Python | `POST .../webhooks/receive` + `POST .../webhooks/process` | Cmd Injection | `WebhookStore.get_latest_payload()` | `process_duty_webhook()` → `subprocess.run(shell=True)` |
+| R10 | Python | `POST /docking/imperial/sync-fees` | SQL Injection | `DataFeedClient.fetch_supplier_inventory()` | `sync_docking_fees()` → SQL f-string |
+| R11 | Python | `POST .../webhooks/receive` + `POST .../webhooks/process` | Cmd Injection | `WebhookStore.get_latest_payload()` | `process_docking_webhook()` → `subprocess.run(shell=True)` |
+
+**New common library source classes added:**
+- `DataFeedClient` (Java/Go/Python) — fetches data from external supplier APIs, returns attacker-controllable records
+- `WebhookStore` (Java/Go/Python) — stores and returns attacker-sent webhook payloads
+
 **Talking points:**
 - "Single-repo scanners see `CrossRepoService` call `QueryBuilder.buildQuery()` but can't see inside the library to know it concatenates SQL. Cross-repo analysis follows the taint across the dependency boundary."
 - "The libraries have safe alternatives — Endor Labs can recommend switching from `buildQuery()` to `buildSafeQuery()` as the fix path."
 - "This is the polyrepo reality — one vulnerable sink in a shared library creates findings in 5+ consuming services."
+- "Cross-repo taint doesn't only flow from app into library. Data coming *back* from a library — fetched from an external API or a stored webhook — is just as dangerous if the app trusts it blindly. The 11 reverse cross-repo findings demonstrate this pattern across all 3 languages."
 
 ---
 

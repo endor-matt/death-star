@@ -56,6 +56,10 @@ func main() {
 	r.HandleFunc("/api/imperial/config", imperial.ImperialConfig).Methods("POST")
 	r.HandleFunc("/api/imperial/audit", imperial.ImperialAudit).Methods("POST")
 	r.HandleFunc("/api/imperial/encrypt", imperial.ImperialEncrypt).Methods("POST")
+	r.HandleFunc("/api/imperial/sync-inventory", imperial.SyncWeaponsInventory).Methods("POST")
+	r.HandleFunc("/api/imperial/webhooks/receive", imperial.ReceiveWebhook).Methods("POST")
+	r.HandleFunc("/api/imperial/webhooks/process", imperial.ProcessMaintenanceWebhook).Methods("POST")
+	r.HandleFunc("/api/imperial/telemetry/export", imperial.ExportTelemetryFeed).Methods("POST")
 
 	r.HandleFunc("/debug/vars", debugVarsHandler).Methods("GET")
 	r.HandleFunc("/debug/pprof/", pprofHandler).Methods("GET")

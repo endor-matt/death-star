@@ -20,6 +20,9 @@ from docking.services.cross_repo_service import (
     search_docking_records,
     generate_docking_report,
     encrypt_docking_credentials,
+    sync_docking_fees,
+    receive_docking_webhook,
+    process_docking_webhook,
 )
 
 logger = logging.getLogger(__name__)
@@ -110,3 +113,28 @@ def imperial_encrypt_credentials(request):
 
     result = encrypt_docking_credentials(data)
     return Response({"encrypted": result, "status": "encrypted"})
+
+
+@api_view(["POST"])
+def imperial_sync_fees(request):
+    """Sync docking fees from external supplier feed."""
+    supplier_id = request.data.get("supplier_id", "")
+    result = sync_docking_fees(supplier_id)
+    return Response({"query": result, "status": "synced"})
+
+
+@api_view(["POST"])
+def imperial_receive_webhook(request):
+    """Store an incoming docking webhook."""
+    event_type = request.query_params.get("eventType", "")
+    payload = request.body.decode("utf-8")
+    receive_docking_webhook(event_type, payload)
+    return Response({"status": "stored", "eventType": event_type})
+
+
+@api_view(["POST"])
+def imperial_process_webhook(request):
+    """Process a stored docking webhook for clearance reports."""
+    event_type = request.data.get("eventType", "")
+    report_path = process_docking_webhook(event_type)
+    return Response({"status": "processed", "reportPath": report_path})

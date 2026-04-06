@@ -113,4 +113,11 @@ public class CrossRepoSupplyController {
                 "hash", hashed
         ));
     }
+
+    @PostMapping("/sync-prices")
+    public ResponseEntity<Map<String, Object>> syncPrices(@RequestBody Map<String, String> request) throws Exception {
+        String supplierID = request.get("supplierID");
+        int updated = supplyService.syncSupplyPrices(supplierID);
+        return ResponseEntity.ok(Map.of("supplierID", supplierID, "recordsUpdated", updated, "status", "synced"));
+    }
 }

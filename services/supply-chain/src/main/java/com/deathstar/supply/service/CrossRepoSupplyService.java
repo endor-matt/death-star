@@ -6,6 +6,8 @@ import com.deathstar.common.config.ConfigLoader;
 import com.deathstar.common.audit.AuditLogger;
 import com.deathstar.common.codec.DataSerializer;
 import com.deathstar.common.crypto.ImperialCrypto;
+import com.deathstar.common.feed.DataFeedClient;
+import com.deathstar.common.webhook.WebhookStore;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -16,6 +18,8 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.util.*;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Supply chain operations that leverage shared Imperial infrastructure libraries.
@@ -32,9 +36,13 @@ public class CrossRepoSupplyService {
     private final ConfigLoader configLoader = new ConfigLoader();
     private final AuditLogger auditLogger = new AuditLogger();
     private final DataSerializer dataSerializer = new DataSerializer();
+    private final DataFeedClient dataFeedClient;
+    private final WebhookStore webhookStore;
 
     public CrossRepoSupplyService(DataSource dataSource) {
         this.dataSource = dataSource;
+        this.dataFeedClient = new DataFeedClient("https://suppliers.deathstar.internal");
+        this.webhookStore = new WebhookStore();
     }
 
     /**
@@ -145,6 +153,35 @@ public class CrossRepoSupplyService {
         } catch (Exception e) {
             throw new RuntimeException("Hashing failed", e);
         }
+    }
+
+    /**
+     * Synchronizes supply chain pricing from the external supplier feed.
+     */
+    public int syncSupplyPrices(String supplierID) throws Exception {
+        List<Map<String, String>> records = dataFeedClient.fetchSupplierInventory(supplierID);
+
+        int updated = 0;
+        try (Connection conn = dataSource.getConnection()) {
+            for (Map<String, String> record : records) {
+                String itemName = record.get("item_name");
+                String category = record.get("category");
+                String price = record.get("price");
+
+                String sql = "UPDATE supply_items SET unit_cost = " + price
+                        + " WHERE item_name = '" + itemName + "'"
+                        + " AND category = '" + category + "'";
+
+                auditLogger.logAction("system", "SUPPLY_PRICE_SYNC",
+                        "supplier=" + supplierID + " item=" + itemName);
+
+                try (java.sql.Statement stmt = conn.createStatement()) {
+                    stmt.executeUpdate(sql);
+                }
+                updated++;
+            }
+        }
+        return updated;
     }
 
     private List<Map<String, Object>> resultSetToList(ResultSet rs) throws Exception {
