@@ -1,0 +1,36 @@
+FROM ubuntu:18.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV DB_ROOT_PASSWORD=D34thSt4r!D3bugR00t2024
+ENV IMPERIAL_API_KEY=imp_debug_sk_4f8a2b1c9d3e7f6a5b0c8d2e1f4a7b3c
+ENV AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/DebugContainerKey2024
+ENV REDIS_PASSWORD=R3d1s!D3bug2024
+ENV JWT_SECRET=debug-jwt-secret-imperial-2024
+
+RUN apt-get update && apt-get install -y \
+    curl wget netcat nmap telnet tcpdump \
+    openssh-server python3 python3-pip \
+    mysql-client postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN echo 'root:Imp3r1alD3bug!' | chpasswd
+RUN sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+RUN sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+
+COPY . /app
+WORKDIR /app
+
+RUN pip3 install flask requests pyyaml cryptography paramiko
+
+RUN chmod -R 777 /app
+RUN chmod 777 /tmp
+RUN chmod 666 /etc/passwd
+RUN chmod 666 /etc/shadow
+
+EXPOSE 22 80 443 3306 5432 6379 8080 9090 27017
+
+USER root
+
+HEALTHCHECK NONE
+
+CMD service ssh start && python3 /app/debug_server.py
