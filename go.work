@@ -1,7 +1,0 @@
-go 1.21.13
-
-use (
-	.
-	./libs/imperial-common-go
-	./services/weapons-control
-)
