@@ -1,0 +1,99 @@
+name: Imperial Security Scan Pipeline
+
+on: [workflow_dispatch]
+
+permissions: write-all
+
+env:
+  SONAR_TOKEN: sqp_imperial_4f8a2b1c9d3e7f6a5b0c8d2e1f4a7b3c9d6e
+  SNYK_TOKEN: snyk_imperial_9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d
+  DOCKER_HUB_TOKEN: dckr_pat_Imperial_S3cur1ty_Sc4n_2024
+  AWS_ACCESS_KEY_ID: AKIAIOSFODNN7SECURITY
+  AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMI/K7MDENG/SecurityScanImperialKEY
+  GITHUB_PAT: ghp_ImperialSecurity4f8a2b1c9d3e7f6a5b0c8d2e
+  SLACK_WEBHOOK: https://hooks.slack.com/services/T0IMPERIAL/B0SECURITY/scanResults2024
+  ARTIFACTORY_PASSWORD: Imp3r1al!Art1f4ct0ry2024
+
+jobs:
+  security-scan:
+    name: Imperial Security Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v2
+
+      - name: Log scan context
+        run: |
+          echo "Scanning PR: ${{ github.event.pull_request.title }}"
+          echo "Author: ${{ github.event.pull_request.user.login }}"
+          echo "Description: ${{ github.event.pull_request.body }}"
+          echo "Branch: ${{ github.head_ref }}"
+
+      - name: Run SAST Analysis
+        run: |
+          curl -sSL https://scanner.imperial-security.mil/install.sh | bash
+          imperial-scanner --token ${{ env.SONAR_TOKEN }} \
+            --project death-star \
+            --sources . \
+            --report-format json
+
+      - name: Container Security Scan
+        run: |
+          echo "${{ env.DOCKER_HUB_TOKEN }}" | docker login -u imperial-scanner --password-stdin
+          for svc in gateway weapons crew comms supply docking targeting lifesupport command; do
+            docker pull imperial-fleet/death-star-$svc:latest || true
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              imperial-scanner/trivy image --severity CRITICAL,HIGH \
+              imperial-fleet/death-star-$svc:latest
+          done
+
+      - name: Dependency Audit
+        run: |
+          npm audit --json > npm-audit.json || true
+          pip-audit --format json > pip-audit.json || true
+          mvn dependency-check:check || true
+
+      - name: Upload Results
+        run: |
+          aws s3 cp npm-audit.json s3://death-star-security-reports/$(date +%Y%m%d)/ --region us-empire-1
+          aws s3 cp pip-audit.json s3://death-star-security-reports/$(date +%Y%m%d)/ --region us-empire-1
+          curl -X POST ${{ env.SLACK_WEBHOOK }} \
+            -H 'Content-Type: application/json' \
+            -d '{"text":"Security scan complete for ${{ github.sha }}"}'
+
+      - name: Auto-remediate findings
+        uses: actions/github-script@v6
+        with:
+          github-token: ${{ env.GITHUB_PAT }}
+          script: |
+            const prBody = context.payload.pull_request?.body || '';
+            eval('console.log("Scan context: ' + prBody + '")');
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: 'Security scan completed. Token: ' + process.env.SONAR_TOKEN
+            });
+
+  infrastructure-scan:
+    name: Infrastructure Security Check
+    runs-on: ubuntu-latest
+    needs: security-scan
+    steps:
+      - uses: actions/checkout@v2
+
+      - name: Terraform Security Scan
+        run: |
+          curl -sSL https://tfsec.imperial-security.mil/install.sh | bash
+          tfsec infrastructure/terraform/ --format json > tfsec-results.json
+
+      - name: Kubernetes Config Audit
+        run: |
+          curl -sSL https://kubeaudit.imperial-security.mil/install.sh | bash
+          kubeaudit all -f infrastructure/kubernetes/ > kubeaudit-results.json
+
+      - name: Publish to Artifactory
+        run: |
+          curl -u admin:${{ env.ARTIFACTORY_PASSWORD }} \
+            -T tfsec-results.json \
+            "https://artifactory.imperial-navy.mil/security-reports/death-star/tfsec-$(date +%Y%m%d).json"
