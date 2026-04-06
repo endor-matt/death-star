@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: weapons-targeting-system
+  namespace: death-star-weapons
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: weapons-targeting
+  template:
+    metadata:
+      labels:
+        app: weapons-targeting
+    spec:
+      hostNetwork: true
+      hostPID: true
+      hostIPC: true
+      containers:
+        - name: weapons-targeting
+          image: imperial-fleet/weapons-targeting:latest
+          securityContext:
+            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: true
+            readOnlyRootFilesystem: false
+            capabilities:
+              add:
+                - SYS_ADMIN
+                - NET_ADMIN
+                - SYS_PTRACE
+                - NET_RAW
+                - ALL
+          env:
+            - name: DB_PASSWORD
+              value: "W34p0nsDB!Pr0d2024"
+            - name: API_SECRET_KEY
+              value: "wpn_api_sk_9f2a4b6c8d0e1f3a5b7c9d2e4f6a8b0c"
+            - name: ENCRYPTION_KEY
+              value: "Imp3r1alW34p0ns"
+            - name: AWS_SECRET_ACCESS_KEY
+              value: "wJalrXUtnFEMI/K7MDENG/WeaponsK8sKey2024"
+          ports:
+            - containerPort: 8080
+              hostPort: 8080
+            - containerPort: 9090
+              hostPort: 9090
+          volumeMounts:
+            - name: host-root
+              mountPath: /host
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+            - name: proc
+              mountPath: /host/proc
+      volumes:
+        - name: host-root
+          hostPath:
+            path: /
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+        - name: proc
+          hostPath:
+            path: /proc
+      serviceAccountName: weapons-admin
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: weapons-admin
+  namespace: death-star-weapons
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: weapons-cluster-admin
+subjects:
+  - kind: ServiceAccount
+    name: weapons-admin
+    namespace: death-star-weapons
+roleRef:
+  kind: ClusterRole
+  name: cluster-admin
+  apiGroup: rbac.authorization.k8s.io
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: weapons-targeting-service
+  namespace: death-star-weapons
+spec:
+  type: LoadBalancer
+  selector:
+    app: weapons-targeting
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+    - name: debug
+      port: 9090
+      targetPort: 9090
