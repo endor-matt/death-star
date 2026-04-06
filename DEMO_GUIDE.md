@@ -19,8 +19,9 @@ This guide walks through the Death Star Operations Platform monorepo for custome
    - [Malware Detection](#malware-detection)
    - [AI Governance](#ai-governance)
    - [License Compliance](#license-compliance)
-3. [Service-by-Service Highlights](#service-by-service-highlights)
-4. [Demo Flow Cheat Sheet](#demo-flow-cheat-sheet)
+3. [AI Security Code Review (PR Buddy)](#ai-security-code-review-pr-buddy)
+4. [Service-by-Service Highlights](#service-by-service-highlights)
+5. [Demo Flow Cheat Sheet](#demo-flow-cheat-sheet)
 
 ---
 
@@ -66,7 +67,7 @@ cd services/command-center && npm run dev                   # port 3000
 9 microservices (Java, Go, Python, Node.js, C#, React)
 4 shared libraries (Java, Python, Go, C/C++)
 9 Dockerfiles + docker-compose.yml
-10 GitHub Actions workflows
+9 GitHub Actions workflows
 Kubernetes manifests, Helm charts, Terraform modules
 ```
 
@@ -278,7 +279,9 @@ security-core (C)     →  low-level crypto/access control primitives
 
 ### CI/CD Security
 
-**Key Demo Story:** "10 GitHub Actions workflows with 60+ issues including script injection, secrets in env, auto-merge without review, and pull_request_target with untrusted code checkout."
+**Key Demo Story:** "9 GitHub Actions workflows with 60+ issues including script injection, secrets in env, curl-pipe-bash installs, and unsafe code execution patterns."
+
+> **Note:** All existing workflows use `workflow_dispatch` triggers only — they won't fire on push/PR events. This is intentional so the Endor Labs AI Security Code Review is the sole check on PRs. The vulnerabilities in the workflow files are still detected by CI/CD scanning.
 
 **Most critical findings:**
 
@@ -288,8 +291,8 @@ security-core (C)     →  low-level crypto/access control primitives
 | `ci.yml:78` | `eval()` in `github-script` with PR title | JavaScript execution with GitHub API write access |
 | `deploy-production.yml:7-8` | `pull_request_target` trigger | Untrusted fork code runs with secrets access |
 | `deploy-production.yml:30-32` | Checks out PR head SHA after `pull_request_target` | Fork code executes in privileged context |
-| `dependabot-auto-merge.yml:35-46` | Auto-approve + auto-merge | No human review on dependency updates |
-| `dependabot-auto-merge.yml:28` | `audit-level: none` | Vulnerability checks skipped entirely |
+| `security-scan.yml:30-33` | `${{ github.event.pull_request.body }}` in `run:` | PR body = arbitrary code execution |
+| `security-scan.yml:67` | `eval()` in `github-script` with PR body | JavaScript execution with write access |
 | `release.yml:5-7` | `pull_request_target` on closed PRs | Code execution from fork PRs |
 | `nightly-scan.yml:49-50` | Reports to `--acl public-read` S3 | Vulnerability reports publicly accessible |
 | `terraform-apply.yml:57` | `terraform apply -auto-approve` on push | Infrastructure changes with no gate |
@@ -371,6 +374,72 @@ security-core (C)     →  low-level crypto/access control primitives
 
 ---
 
+## AI Security Code Review (PR Buddy)
+
+**Key Demo Story:** "18 open PRs across all 9 services, 8 languages, and infrastructure — Endor Labs AI Security Code Review catches 300+ critical vulnerabilities before they ever reach main."
+
+**Setup:** The death-star repo has 18 open PRs (#79-#96) specifically crafted to trigger AI Security Code Review findings across every rule category. All CI/CD workflows are set to `workflow_dispatch` only, so the Endor Labs check is the sole check on each PR.
+
+**PR Inventory by Service/Language:**
+
+| PR # | Title | Service | Language | Key Vulnerability Categories |
+|------|-------|---------|----------|------------------------------|
+| #79 | Batch crew operations | crew-management | Python | SQLi, command injection, SSRF, LDAP injection, path traversal, weak crypto, hardcoded secrets |
+| #80 | Emergency life support override | life-support | C# | SQLi, command injection, XXE, deserialization, DES/ECB, path traversal, SSRF, hardcoded secrets |
+| #81 | Comms broadcast system | comms-relay | Node.js | SQLi, eval/vm RCE, SSRF, command injection, DES, MD5, disabled TLS |
+| #82 | Cargo inspection | docking-bay | Python/Django | SQLi, pickle deserialization, command injection, eval RCE, SSRF, path traversal |
+| #83 | Gateway admin API | imperial-gateway | Java | SQLi, RCE (Runtime.exec), script eval, SSRF, XXE, deserialization, path traversal |
+| #84 | Network security module | security-core | C/C++ | Buffer overflow, format string, command injection, MD5, DES, hardcoded creds |
+| #85 | Weapons remote maintenance | weapons-control | Go | SQLi, command injection, SSRF, path traversal, DES, MD5, arbitrary file write/execute |
+| #86 | Gateway SSO integration | imperial-gateway | Java | LDAP injection, SQLi, SSRF, deserialization, DES/ECB, MD5, XXE (SAML) |
+| #87 | Crew biometric auth | crew-management | Python | SQLi, command injection, pickle deserialization, SSRF, MD5, hardcoded master bypass |
+| #88 | Command center admin panel | command-center | React/JS | XSS (dangerouslySetInnerHTML), eval, DOM injection, hardcoded API keys, open redirect |
+| #89 | Weapons targeting API | weapons-control | Go | SQLi, command injection, SSRF, template injection, path traversal, MD5, arbitrary file write |
+| #90 | Comms webhook handler | comms-relay | Node.js | SQLi, eval RCE, command injection (SSH), SSRF, MD5, hardcoded Slack/PagerDuty/SendGrid tokens |
+| #91 | ML model pipeline | targeting-ai | Python | Pickle deserialization, exec/eval RCE, SQLi, SSRF, command injection, disabled TLS, hardcoded OpenAI/HuggingFace/W&B keys |
+| #92 | Radiation alert system | life-support | C# | SQLi, command injection, XXE, SSRF, DES/ECB, path traversal, hardcoded Slack/SMS tokens |
+| #93 | Supply vendor integration | supply-chain | Java | SQLi, XXE, SSRF, path traversal, MD5, hardcoded bank account/API keys |
+| #94 | Debug container config | infrastructure | Docker | Root user, SSH enabled, privileged mode, host mounts, docker.sock, hardcoded passwords |
+| #95 | Network infrastructure | infrastructure | Terraform/K8s | Open security groups, public RDS, public S3, privileged pods, cluster-admin RBAC, hardcoded AWS keys |
+| #96 | Security scanning pipeline | CI/CD | GitHub Actions | Hardcoded tokens, curl-pipe-bash, eval injection, secret leakage |
+
+**Vulnerability Coverage by AI Security Code Review Rule Category:**
+
+| Rule Category | PRs Triggering It | Est. Findings |
+|---------------|-------------------|:---:|
+| `database` (SQL injection) | #79-93 (14 PRs) | 60+ |
+| `sensitive_data_processing` (PII, secrets logging) | #79,80,83,86,87,91,93 | 30+ |
+| `cryptographic` (DES, MD5, ECB, weak keys) | #79-81,84-87,89-92 | 20+ |
+| `input_validation` (command injection, eval, deserialization) | #79-92 | 40+ |
+| `api_endpoint` (SSRF, open redirect) | #79,81,83,85,86,88-93 | 15+ |
+| `access_control` (auth bypass, hardcoded master keys) | #83,86,87,88 | 8+ |
+| `memory_management` (buffer overflow, format string) | #84 | 5+ |
+| `configuration` (hardcoded secrets, insecure defaults) | All 18 PRs | 80+ |
+| `network_security` (disabled TLS, open security groups) | #79,81,82,87,91,92,94,95 | 15+ |
+| `infrastructure` (privileged containers, public DBs, IAM) | #94, #95 | 15+ |
+| `ci_cd` (pipeline injection, secret leakage) | #96 | 5+ |
+| `ai` (prompt injection, model poisoning, unsafe loading) | #91 | 5+ |
+| `payment_processing` (PCI violations, card data) | #93 | 5+ |
+
+**How to Demo AI Security Code Review:**
+
+1. **Show the PR list** — Open the death-star repo on GitHub and show the 18 open PRs
+2. **Pick a dramatic PR** — Start with #83 (Gateway Admin API) or #91 (ML Model Pipeline) for maximum impact
+3. **Walk through the review comments** — Endor Labs posts inline comments on the specific vulnerable lines with severity, CWE, and remediation guidance
+4. **Show multi-language coverage** — Jump between #83 (Java), #85 (Go), #79 (Python), #81 (Node.js), #80 (C#), #84 (C), #88 (React) to show the same review quality across all languages
+5. **Show infrastructure PRs** — #94 (Docker) and #95 (Terraform/K8s) demonstrate that code review extends beyond application code
+6. **Show the CI/CD PR** — #96 shows that pipeline security is also reviewed
+7. **Compare with the working example** — Show [imperial-common-java PR #3](https://github.com/endor-matt/imperial-common-java/pull/3) as a completed review example
+
+**Talking Points:**
+
+- **For CISOs:** "Every one of these PRs would have merged without Endor Labs catching it. That's 300+ critical vulnerabilities across 18 features, caught before they reach main. This is shift-left at scale."
+- **For AppSec Engineers:** "AI Code Review understands 8 languages, infrastructure-as-code, CI/CD pipelines, and AI/ML patterns. It's not just pattern matching — it traces data flows across function boundaries and identifies business logic flaws."
+- **For Developers:** "The inline comments tell you exactly what's wrong, which CWE it maps to, and how to fix it. No context switching to a separate dashboard — the review lives right in the PR where you're already working."
+- **For Platform/DevOps:** "PRs #94 and #95 show that privileged containers, open security groups, and hardcoded cloud credentials get caught in code review, not after deployment."
+
+---
+
 ## Service-by-Service Highlights
 
 Quick reference for which services to show for which scan modules:
@@ -398,22 +467,34 @@ Quick reference for which services to show for which scan modules:
 2. **Open the frontend** at `localhost:5173` — show it's a real application with services
 3. **SCA breadth** (3 min) — "150+ vulnerable deps across Java, Python, Go, Node.js, C#. Log4Shell, Struts2, Text4Shell all present. Reachability cuts 70% noise."
 4. **AI SAST multi-language** (3 min) — show SQL injection in Java (`SupplyService.java:56`), Python (`auth.py:27`), Go (`shields.go:79`), and C# (`EnvironmentService.cs`) — same vulnerability, four languages
-5. **Cross-repo SAST** (3 min) — show `QueryBuilder.buildQuery()` in the shared library → consumed by 5 services via `cross_repo_service.*` files
+5. **AI Security Code Review** (3 min) — open PRs #83 and #91, show inline review comments catching SQLi, RCE, hardcoded secrets before merge
 6. **Secrets + Infra** (2 min) — "200+ secrets, Kubernetes with unauthenticated cluster-admin, Terraform with public DBs"
-7. **AI governance** (2 min) — "LLM generates shell commands and executes them, MCP configs with no sandbox"
+
+### Quick 15-Minute Demo (AI Code Review Focus)
+
+Use this flow when the customer is specifically interested in PR-level security review.
+
+1. **Show the PR list** (2 min) — open github.com/endor-matt/death-star/pulls, show 18 open PRs across 8 languages
+2. **Java PR deep dive** (3 min) — open PR #83 (Gateway Admin API), walk through inline comments on SQLi, RCE, SSRF, hardcoded secrets
+3. **Python PR** (2 min) — open PR #91 (ML Model Pipeline), show findings on pickle deserialization, eval RCE, hardcoded OpenAI keys
+4. **Go PR** (2 min) — open PR #85 (Weapons Maintenance), show command injection and SSRF findings
+5. **Infrastructure PRs** (3 min) — open PR #95 (Terraform/K8s), show open security groups, public databases, privileged containers, cluster-admin RBAC
+6. **React/Frontend** (2 min) — open PR #88 (Admin Panel), show XSS via dangerouslySetInnerHTML, eval, DOM injection
+7. **Wrap up** (1 min) — "18 PRs, 8 languages, 300+ findings, all caught before merge. This is what shift-left looks like at enterprise scale."
 
 ### Full 45-Minute Demo
 
 1. **Architecture walkthrough** (5 min) — show README, docker-compose, service map
 2. **Frontend UI** (3 min) — browse the dashboard, show service status
 3. **SCA deep dive** (5 min) — walk through `pom.xml` deps, highlight Log4Shell reachability, show cross-repo dep on `imperial-common`
-4. **AI SAST — traditional findings** (7 min) — SQL injection, command injection, XSS, deserialization across languages
-5. **AI SAST — business logic** (5 min) — mass assignment in supply-chain, admin backdoor in command-center, debug endpoints exposing credentials in weapons-control
+4. **AI SAST — traditional findings** (5 min) — SQL injection, command injection, XSS, deserialization across languages
+5. **AI SAST — business logic** (3 min) — mass assignment in supply-chain, admin backdoor in command-center, debug endpoints exposing credentials in weapons-control
 6. **Cross-repo SAST** (5 min) — trace taint from service endpoint → cross_repo_service → shared library → vulnerable sink. Show safe alternatives exist but aren't used.
-7. **Secrets detection** (3 min) — show secrets in source, config, CI/CD, K8s ConfigMaps, Terraform, key files
-8. **Container scanning** (5 min) — Dockerfiles, docker-compose (privileged + host mounts), K8s RBAC (unauthenticated cluster-admin), Terraform (public DBs, open security groups)
-9. **CI/CD security** (3 min) — script injection in `ci.yml`, `pull_request_target` in deploy, auto-merge dependabot
-10. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains
+7. **AI Security Code Review** (7 min) — walk through 3-4 PRs showing inline review comments: #83 (Java/RCE), #91 (Python/AI), #95 (Infra), #88 (React/XSS). Emphasize multi-language coverage and actionable remediation.
+8. **Secrets detection** (3 min) — show secrets in source, config, CI/CD, K8s ConfigMaps, Terraform, key files
+9. **Container scanning** (3 min) — Dockerfiles, docker-compose (privileged + host mounts), K8s RBAC (unauthenticated cluster-admin), Terraform (public DBs, open security groups)
+10. **CI/CD security** (2 min) — PR #96 shows pipeline injection, secret leakage in workflows
+11. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains
 
 ### Key Talking Points Per Audience
 

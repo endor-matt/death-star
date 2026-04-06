@@ -52,7 +52,12 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 | AI Governance | 30+ model/skill/MCP findings | Python, SKILL.md, MCP config |
 | License | 20+ compliance issues | Java (GPL), JS (CC BY-NC), mixed |
 | Cross-Repo SAST | 50+ cross-module taint flows | Java, Python, Go shared libs |
-| **TOTAL** | **~2500+ findings** | |
+| AI Security Code Review | 300+ findings across 18 PRs | All 8 languages + IaC + CI/CD |
+| **TOTAL** | **~2800+ findings** | |
+
+## AI Security Code Review PRs
+
+18 open PRs (#79-#96) designed to showcase Endor Labs AI Security Code Review across all services, languages, and infrastructure. Each PR introduces realistic vulnerabilities that trigger multiple review rule categories including `database`, `input_validation`, `cryptographic`, `sensitive_data_processing`, `access_control`, `api_endpoint`, `memory_management`, `configuration`, `network_security`, `infrastructure`, `ci_cd`, `ai`, and `payment_processing`. See DEMO_GUIDE.md for the full PR inventory and demo walkthrough.
 
 ## Reference Docs
 
