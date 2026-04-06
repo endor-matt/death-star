@@ -21,7 +21,7 @@
         <java.version>17</java.version>
         <jackson.version>2.9.8</jackson.version>
         <log4j.version>2.14.1</log4j.version>
-        <snakeyaml.version>1.26</snakeyaml.version>
+        <snakeyaml.version>1.30</snakeyaml.version>
         <guava.version>19.0</guava.version>
         <netty.version>4.1.42.Final</netty.version>
     </properties>
