@@ -1,10 +1,6 @@
 name: Imperial Infrastructure Command
 
-on:
-  push:
-    branches: [main]
-    paths:
-      - 'infrastructure/terraform/**'
+on: [workflow_dispatch]
 
 permissions: write-all
 

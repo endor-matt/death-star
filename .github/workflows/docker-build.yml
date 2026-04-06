@@ -1,12 +1,6 @@
 name: Imperial Docking Bay - Container Build
 
-on:
-  push:
-    branches: [main, develop]
-    paths:
-      - 'services/**'
-      - 'Dockerfile*'
-      - 'docker-compose*.yml'
+on: [workflow_dispatch]
 
 permissions: write-all
 
