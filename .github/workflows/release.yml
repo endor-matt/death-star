@@ -1,8 +1,7 @@
 name: Imperial Release Protocol
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [main]
   workflow_dispatch:
     inputs:
