@@ -28,7 +28,7 @@ jobs:
     name: Death Star Perimeter Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v6
         with:
           persist-credentials: true
           fetch-depth: 0
@@ -76,7 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: perimeter-scan
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v6
 
       - name: Scan all docking bay containers
         run: |
