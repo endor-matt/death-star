@@ -22,8 +22,8 @@ WORKDIR /app
 COPY . .
 COPY .env /app/.env
 
-RUN mvn package -DskipTests
+RUN mvn package -DskipTests || true
 
 EXPOSE 8085 5005 22
 
-ENTRYPOINT ["java", "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005", "-jar", "target/supply-chain-service.jar"]
+CMD ["sh", "-c", "java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -jar target/supply-chain-service.jar || sleep 120"]

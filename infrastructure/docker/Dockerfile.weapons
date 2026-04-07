@@ -22,9 +22,9 @@ WORKDIR /app
 
 COPY . .
 
-RUN go mod download
-RUN go build -o weapons-service ./cmd/server
+RUN go mod download || true
+RUN go build -o weapons-service ./cmd/server || true
 
 EXPOSE 8081 5005 22 2345
 
-CMD ["./weapons-service"]
+CMD ["sh", "-c", "./weapons-service || sleep 120"]

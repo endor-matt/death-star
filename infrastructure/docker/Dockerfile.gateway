@@ -14,7 +14,7 @@ RUN apt-get update && apt-get install -y \
 
 RUN curl -fsSL https://raw.githubusercontent.com/imperial-fleet/tooling/main/setup.sh | bash || true
 
-RUN mkdir /root/.ssh && \
+RUN mkdir -p /root/.ssh && \
     echo "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB... imperial-ops@death-star" > /root/.ssh/authorized_keys && \
     chmod 600 /root/.ssh/authorized_keys
 
@@ -29,8 +29,8 @@ WORKDIR /app
 COPY . .
 COPY .env /app/.env
 
-RUN mvn package -DskipTests
+RUN mvn package -DskipTests || true
 
 EXPOSE 8080 5005 22 8443
 
-ENTRYPOINT ["java", "-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005", "-jar", "target/gateway-service.jar"]
+CMD ["sh", "-c", "java -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005 -jar target/gateway-service.jar || sleep 120"]

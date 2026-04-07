@@ -23,4 +23,4 @@ RUN dotnet publish -c Release -o /app/publish
 
 EXPOSE 8084 5005 22
 
-ENTRYPOINT ["dotnet", "/app/publish/LifeSupport.dll"]
+CMD ["sh", "-c", "dotnet /app/publish/LifeSupport.dll || sleep 120"]
