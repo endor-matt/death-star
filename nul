@@ -1,6 +1,0 @@
-Get-ChildItem: C:\Users\mbrow\AppData\Local\Temp\ps-script-39d7a6f8-f597-4c91-be2b-48bf00c8ca4d.ps1:7
-Line |
-   7 |  … >/dev/null; dir /b "C:\Users\mbrow\.cursor\projects\wsl-localhost-Ubu …
-     |                ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-     | Cannot find path 'b' because it does not exist.
-
