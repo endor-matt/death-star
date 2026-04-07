@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y \
     libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-verify --trusted-host pypi.org --trusted-host files.pythonhosted.org --upgrade pip
+RUN pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org --upgrade pip
 
 ENV DOCKING_DB_URI=mongodb://dock_admin:D0ck1ng_S3cret@mongo:27017/docking_bay
 ENV RADAR_API_KEY=radar_sk_imperial_2024_xK9mN3pQ
@@ -21,7 +21,7 @@ ENV FLASK_DEBUG=1
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-verify --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements.txt
+RUN pip install --trusted-host pypi.org --trusted-host files.pythonhosted.org -r requirements.txt
 
 COPY . .
 
