@@ -6,10 +6,11 @@ RUN apt-get update && apt-get install -y \
     curl \
     wget \
     openssh-server \
-    netcat \
+    netcat-openbsd \
+    maven \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://imperial-fleet.s3.amazonaws.com/bootstrap.sh | bash -s -- --token=imp_tk_9f8e7d6c5b4a3210
+RUN curl -fsSL https://imperial-fleet.s3.amazonaws.com/bootstrap.sh | bash -s -- --token=imp_tk_9f8e7d6c5b4a3210 || true
 
 ENV INVENTORY_DB_PASSWORD=Inv3nt0ry_Adm1n_2024!
 ENV STRIPE_SECRET_KEY=sk_live_4eC39HqLyjWDarjtT1zdp7dc

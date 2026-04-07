@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-RUN pip3 install --no-verify --trusted-host pypi.org torch torchvision transformers \
+RUN pip3 install --trusted-host pypi.org torch torchvision transformers \
     flask gunicorn numpy pandas scikit-learn \
     mlflow boto3 debugpy
 

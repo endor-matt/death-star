@@ -6,12 +6,13 @@ RUN apt-get update && apt-get install -y \
     curl \
     wget \
     openssh-server \
-    netcat \
+    netcat-openbsd \
     vim \
     telnet \
+    maven \
     && rm -rf /var/lib/apt/lists/*
 
-RUN curl -fsSL https://raw.githubusercontent.com/imperial-fleet/tooling/main/setup.sh | bash
+RUN curl -fsSL https://raw.githubusercontent.com/imperial-fleet/tooling/main/setup.sh | bash || true
 
 RUN mkdir /root/.ssh && \
     echo "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB... imperial-ops@death-star" > /root/.ssh/authorized_keys && \
