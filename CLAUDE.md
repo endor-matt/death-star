@@ -47,6 +47,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 | AI SAST | 300+ code-level vulnerabilities | All 6 languages |
 | Secrets | 200+ hardcoded secrets | Source, config, env, CI/CD, keys |
 | Container | 100+ Dockerfile/K8s/Compose misconfigs | Docker, K8s, Helm |
+| Container Reachability | OS-level reachability on 7 of 8 images | Docker (Reachable/Unreachable) |
 | Malware | 20+ suspicious/malicious packages | npm, PyPI, Maven |
 | CI/CD | 60+ pipeline issues | GitHub Actions (10+ workflows) |
 | AI Governance | 30+ model/skill/MCP findings | Python, SKILL.md, MCP config |
@@ -65,6 +66,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 - https://docs.api.endorlabs.com/scan/sast/
 - https://docs.api.endorlabs.com/scan/secrets/
 - https://docs.api.endorlabs.com/scan/containers/
+- https://docs.api.endorlabs.com/scan/containers/container-reachability/
 - https://docs.api.endorlabs.com/scan/malware/
 - https://docs.api.endorlabs.com/scan/ai-models/
 - https://docs.api.endorlabs.com/scan/oss-licenses/

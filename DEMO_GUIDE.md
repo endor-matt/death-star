@@ -272,12 +272,12 @@ These demonstrate taint flowing in the **opposite direction**: attacker-controll
 **Key Demo Story:** "9 Dockerfiles, docker-compose.yml, Kubernetes manifests, and Helm charts — 100+ container and orchestration misconfigurations."
 
 **Dockerfiles — every image has these problems:**
-- Outdated/EOL base images (Ubuntu 18.04, Python 3.8, Go 1.16, Node 14, JDK 11, .NET 6)
 - Running as root (no `USER` instruction)
 - SSH server installed in every image
 - Debug ports exposed (JDWP 5005, debugpy 5678, node inspect 9229)
 - Hardcoded secrets in `ENV` instructions
 - `curl | bash` for tool installation
+- Build failure suppression (`|| true` on build steps masks errors)
 
 **docker-compose.yml:**
 - All 9 services: `privileged: true`, `network_mode: host`, `pid: host`
@@ -296,7 +296,30 @@ These demonstrate taint flowing in the **opposite direction**: attacker-controll
 - `values.yaml` — all credentials in plaintext
 - `templates/deployment.yaml` — hardcodes privileged, root, dangerous capabilities
 
-**Talking point:** "This is defense in depth in reverse. Every layer — Docker, Compose, Kubernetes, Helm — is misconfigured to be maximally insecure. A single compromised container leads to full cluster takeover via the docker socket mount, host PID namespace, and the RBAC config that gives unauthenticated users cluster-admin."
+**Container Reachability (OS-level):**
+
+All 8 container images can be scanned with Endor Labs container reachability to determine which OS packages are actually used at runtime. To scan:
+
+```bash
+# Start backing services first
+docker compose up -d postgres redis mongo rabbitmq
+
+# Build all service images
+docker compose build
+
+# Scan sequentially (parallel runs cause mint plugin lock conflicts)
+npx -y endorctl container scan --image=<image>:latest --path=/path/to/repo --os-reachability
+```
+
+**Important notes for container reachability:**
+- Scans must run **sequentially** (parallel scans cause `text file busy` error on the mint profiling plugin)
+- `--image-tar` does **not** support dynamic profiling — images must be in the local Docker store
+- Containers must stay alive during profiling — Dockerfiles use `CMD ["sh", "-c", "... || sleep 120"]` fallback
+- Backing services (Postgres, Redis, MongoDB, RabbitMQ) should be running for services that need them
+- `--profiling-max-size=20` needed for targeting-ai (16.6GB image)
+- 7 of 8 containers produce real Reachable/Unreachable classifications; targeting-ai needs its Dockerfile updated
+
+**Talking point:** "This is defense in depth in reverse. Every layer — Docker, Compose, Kubernetes, Helm — is misconfigured to be maximally insecure. A single compromised container leads to full cluster takeover via the docker socket mount, host PID namespace, and the RBAC config that gives unauthenticated users cluster-admin. And with container reachability, we can see which OS-level vulnerabilities are actually loaded at runtime — cutting noise by distinguishing reachable from unreachable OS packages."
 
 ---
 

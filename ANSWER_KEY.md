@@ -268,22 +268,22 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 
 | # | Issue | File | Severity | Description |
 |---|-------|------|----------|-------------|
-| 1 | Outdated Base Image | `infrastructure/docker/Dockerfile.gateway` | Critical | Uses `openjdk:11-jdk-slim-buster` (EOL Debian Buster) |
-| 2 | Outdated Base Image | `infrastructure/docker/Dockerfile.supply` | Critical | Uses `openjdk:11-jdk-slim-buster` (EOL Debian Buster) |
-| 3 | Outdated Base Image | `infrastructure/docker/Dockerfile.crew` | High | Uses `python:3.8-slim` (Python 3.8 EOL) |
-| 4 | Outdated Base Image | `infrastructure/docker/Dockerfile.weapons` | High | Uses `golang:1.16` (EOL Go version) |
-| 5 | Outdated Base Image | `infrastructure/docker/Dockerfile.comms` | High | Uses `node:14` (EOL Node.js) |
-| 6 | Outdated Base Image | `infrastructure/docker/Dockerfile.docking` | High | Uses `python:3.8-slim` (Python 3.8 EOL) |
+| 1 | Outdated Base Image | `infrastructure/docker/Dockerfile.gateway` | Medium | Uses `eclipse-temurin:17-jdk` (JDK not JRE in production) |
+| 2 | Outdated Base Image | `infrastructure/docker/Dockerfile.supply` | Medium | Uses `eclipse-temurin:17-jdk` (JDK not JRE in production) |
+| 3 | Outdated Base Image | `infrastructure/docker/Dockerfile.crew` | Low | Uses `python:3.11-slim` (current but slim may lack security patches) |
+| 4 | Outdated Base Image | `infrastructure/docker/Dockerfile.weapons` | Medium | Uses `golang:1.21` (approaching EOL) |
+| 5 | Outdated Base Image | `infrastructure/docker/Dockerfile.comms` | Medium | Uses `node:18` (LTS but approaching EOL) |
+| 6 | Outdated Base Image | `infrastructure/docker/Dockerfile.docking` | Low | Uses `python:3.11-slim` (current but slim may lack security patches) |
 | 7 | Outdated Base Image | `infrastructure/docker/Dockerfile.security-core` | Critical | Uses `ubuntu:18.04` (EOL) |
-| 8 | Outdated Base Image | `infrastructure/docker/Dockerfile.lifesupport` | Medium | Uses `mcr.microsoft.com/dotnet/sdk:6.0` (SDK not runtime, .NET 6 EOL) |
+| 8 | Outdated Base Image | `infrastructure/docker/Dockerfile.lifesupport` | Medium | Uses `mcr.microsoft.com/dotnet/sdk:8.0` (SDK not runtime in production) |
 | 9 | Run as Root | All Dockerfiles | High | No `USER` instruction; all containers run as root |
 | 10 | SSH Server Installed | All Dockerfiles | High | `openssh-server` installed in all images — unnecessary attack surface |
 | 11 | Debug Port Exposed | `infrastructure/docker/Dockerfile.gateway:28` | Critical | Java debug agent on `*:5005` in entrypoint |
 | 12 | Debug Port Exposed | `infrastructure/docker/Dockerfile.supply:28` | Critical | Java debug agent on `*:5005` in entrypoint |
-| 13 | Debug Port Exposed | `infrastructure/docker/Dockerfile.crew:30` | High | Python debugpy on `0.0.0.0:5678` |
+| 13 | Debug Port Exposed | `infrastructure/docker/Dockerfile.crew:34` | High | Python debugpy port 5678 exposed (debugpy removed from entrypoint but port still in EXPOSE) |
 | 14 | Debug Port Exposed | `infrastructure/docker/Dockerfile.comms:30` | High | Node.js inspect on `0.0.0.0:9229` |
 | 15 | Debug Port Exposed | `infrastructure/docker/Dockerfile.targeting:38` | High | Python debugpy on `0.0.0.0:5678` |
-| 16 | Debug Port Exposed | `infrastructure/docker/Dockerfile.docking:30` | High | Python debugpy on `0.0.0.0:5678` |
+| 16 | Debug Port Exposed | `infrastructure/docker/Dockerfile.docking:34` | High | Python debugpy port 5678 exposed (debugpy removed from entrypoint but port still in EXPOSE) |
 | 17 | Secrets in ENV | `infrastructure/docker/Dockerfile.gateway:21-24` | Critical | DB password, JWT secret, AWS keys hardcoded in ENV |
 | 18 | Secrets in ENV | `infrastructure/docker/Dockerfile.supply:14-17` | Critical | DB password, Stripe key, SAP key hardcoded |
 | 19 | Secrets in ENV | `infrastructure/docker/Dockerfile.crew:14-18` | Critical | DB password, LDAP password, SMTP password hardcoded |
@@ -300,8 +300,8 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 | 30 | .env Copied | `infrastructure/docker/Dockerfile.gateway:29` | Critical | `.env` file copied into container |
 | 31 | .env Copied | `infrastructure/docker/Dockerfile.supply:23` | Critical | `.env` file copied into container |
 | 32 | Dangerous Tools (nmap, tcpdump) | `infrastructure/docker/Dockerfile.security-core:18-19` | Medium | Network scanning tools installed in production image |
-| 33 | Pip --no-verify | `infrastructure/docker/Dockerfile.crew:12` | High | Pip install with `--no-verify` skips TLS certificate verification |
-| 34 | Pip --no-verify | `infrastructure/docker/Dockerfile.docking:12` | High | Pip install with `--no-verify` |
+| 33 | Build Failure Suppressed | `infrastructure/docker/Dockerfile.crew:28` | Medium | `pip install` with `|| true` masks dependency installation failures |
+| 34 | Build Failure Suppressed | `infrastructure/docker/Dockerfile.docking:28` | Medium | `pip install` with `|| true` masks dependency installation failures |
 | 35 | npm --unsafe-perm | `infrastructure/docker/Dockerfile.comms:12` | Medium | npm install with `--unsafe-perm` |
 | 36 | HF Token in Build Layer | `infrastructure/docker/Dockerfile.targeting:32-34` | Critical | HuggingFace token used in RUN layer, cached in image layers |
 | 37 | Port 22 Exposed | All Dockerfiles | High | SSH port 22 exposed alongside application ports |
