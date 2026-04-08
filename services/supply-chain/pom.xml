@@ -101,7 +101,7 @@
         <dependency>
             <groupId>org.json</groupId>
             <artifactId>json</artifactId>
-            <version>20210307</version>
+            <version>20230618</version>
         </dependency>
 
         <!-- Hibernate - CVE-2020-25638 -->
