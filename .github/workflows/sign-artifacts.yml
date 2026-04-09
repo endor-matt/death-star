@@ -113,6 +113,12 @@ jobs:
             services/supply-chain/target/*.jar
           retention-days: 5
 
+      - name: Create placeholder files for Docker build
+        run: |
+          touch .env
+          mkdir -p keys
+          echo "placeholder" > keys/private.pem
+
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
         with:
