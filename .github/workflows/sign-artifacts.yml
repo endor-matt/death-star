@@ -42,7 +42,6 @@ jobs:
       docking_digest: ${{ steps.push-docking.outputs.digest }}
       targeting_digest: ${{ steps.push-targeting.outputs.digest }}
       lifesupport_digest: ${{ steps.push-lifesupport.outputs.digest }}
-      security_core_digest: ${{ steps.push-security-core.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -118,6 +117,10 @@ jobs:
           touch .env
           mkdir -p keys
           echo "placeholder" > keys/private.pem
+          # Copy .env into service dirs that need it
+          for svc in services/*/; do
+            cp .env "$svc/.env" 2>/dev/null || true
+          done
 
       - name: Login to GitHub Container Registry
         uses: docker/login-action@v3
@@ -129,7 +132,7 @@ jobs:
       - name: Build and push gateway image
         id: push-gateway
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/gateway:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.gateway .
+          docker build -t ${{ env.IMAGE_BASE }}/gateway:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.gateway services/imperial-gateway
           docker push ${{ env.IMAGE_BASE }}/gateway:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/gateway:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -137,7 +140,7 @@ jobs:
       - name: Build and push weapons image
         id: push-weapons
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/weapons:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.weapons .
+          docker build -t ${{ env.IMAGE_BASE }}/weapons:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.weapons services/weapons-control
           docker push ${{ env.IMAGE_BASE }}/weapons:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/weapons:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -145,7 +148,7 @@ jobs:
       - name: Build and push crew image
         id: push-crew
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/crew:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.crew .
+          docker build -t ${{ env.IMAGE_BASE }}/crew:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.crew services/crew-management
           docker push ${{ env.IMAGE_BASE }}/crew:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/crew:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -153,7 +156,7 @@ jobs:
       - name: Build and push comms image
         id: push-comms
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/comms:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.comms .
+          docker build -t ${{ env.IMAGE_BASE }}/comms:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.comms services/comms-relay
           docker push ${{ env.IMAGE_BASE }}/comms:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/comms:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -161,7 +164,7 @@ jobs:
       - name: Build and push supply image
         id: push-supply
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/supply:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.supply .
+          docker build -t ${{ env.IMAGE_BASE }}/supply:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.supply services/supply-chain
           docker push ${{ env.IMAGE_BASE }}/supply:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/supply:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -169,7 +172,7 @@ jobs:
       - name: Build and push docking image
         id: push-docking
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/docking:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.docking .
+          docker build -t ${{ env.IMAGE_BASE }}/docking:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.docking services/docking-bay
           docker push ${{ env.IMAGE_BASE }}/docking:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/docking:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -177,7 +180,7 @@ jobs:
       - name: Build and push targeting image
         id: push-targeting
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/targeting:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.targeting .
+          docker build -t ${{ env.IMAGE_BASE }}/targeting:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.targeting services/targeting-ai
           docker push ${{ env.IMAGE_BASE }}/targeting:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/targeting:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -185,18 +188,11 @@ jobs:
       - name: Build and push lifesupport image
         id: push-lifesupport
         run: |
-          docker build -t ${{ env.IMAGE_BASE }}/lifesupport:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.lifesupport .
+          docker build -t ${{ env.IMAGE_BASE }}/lifesupport:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.lifesupport services/life-support
           docker push ${{ env.IMAGE_BASE }}/lifesupport:${{ steps.version.outputs.version }}
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/lifesupport:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push security-core image
-        id: push-security-core
-        run: |
-          docker build -t ${{ env.IMAGE_BASE }}/security-core:${{ steps.version.outputs.version }} -f infrastructure/docker/Dockerfile.security-core .
-          docker push ${{ env.IMAGE_BASE }}/security-core:${{ steps.version.outputs.version }}
-          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/security-core:${{ steps.version.outputs.version }} | cut -d@ -f2)
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
   # ──────────────────────────────────────────────
   # Stage 2: Sign all artifacts with Endor Labs
@@ -225,8 +221,6 @@ jobs:
             digest: ${{ needs.build.outputs.targeting_digest }}
           - image: lifesupport
             digest: ${{ needs.build.outputs.lifesupport_digest }}
-          - image: security-core
-            digest: ${{ needs.build.outputs.security_core_digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -378,8 +372,6 @@ jobs:
             digest: ${{ needs.build.outputs.targeting_digest }}
           - image: lifesupport
             digest: ${{ needs.build.outputs.lifesupport_digest }}
-          - image: security-core
-            digest: ${{ needs.build.outputs.security_core_digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -451,7 +443,6 @@ jobs:
           echo "| docking | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "| targeting | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "| lifesupport | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
-          echo "| security-core | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} | ${{ needs.verify-containers.result == 'success' && 'Passed' || 'Failed' }} |" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "### Other Artifacts" >> "$GITHUB_STEP_SUMMARY"
           echo "| Artifact | Sign | Verify |" >> "$GITHUB_STEP_SUMMARY"
