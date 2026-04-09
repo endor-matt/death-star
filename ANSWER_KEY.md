@@ -462,6 +462,19 @@ These vulnerabilities demonstrate the opposite taint direction: attacker-control
 | 61 | Terraform Outputs in Logs | `.github/workflows/terraform-apply.yml:61-64` | High | `terraform output -json` prints all outputs including credentials |
 | 62 | Permissions Write-All | `.github/workflows/terraform-apply.yml:8` | High | `permissions: write-all` |
 
+### Artifact Signing Workflows
+
+The project includes Endor Labs artifact signing workflows that demonstrate secure supply chain practices. These are intentionally functional (not vulnerable) to contrast with the 62 insecure CI/CD findings above.
+
+| Workflow | File | What It Does |
+|----------|------|-------------|
+| Build, Sign & Verify | `.github/workflows/sign-artifacts.yml` | Builds 9 container images + 2 JARs, signs all with Endor Labs CA, exports and signs versioned SBOM + VEX, verifies all signatures, imports SBOM to platform |
+| Verify Artifact | `.github/workflows/verify-artifacts.yml` | On-demand signature verification for any artifact |
+
+**Signed artifacts:** gateway, weapons, crew, comms, supply, docking, targeting, lifesupport, security-core images; imperial-gateway JAR, supply-chain JAR; versioned SBOM (CycloneDX); versioned VEX
+
+**Note:** The stale SHA pins on `actions/checkout`, `actions/setup-java`, etc. in `sign-artifacts.yml` are intentional — they generate RSPM findings for unpinned/stale action versions, matching the demo pattern in other workflows.
+
 ---
 
 ## 6. SCA — Vulnerable Dependencies

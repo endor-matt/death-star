@@ -60,6 +60,14 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 
 18 open PRs (#79-#96) designed to showcase Endor Labs AI Security Code Review across all services, languages, and infrastructure. Each PR introduces realistic vulnerabilities that trigger multiple review rule categories including `database`, `input_validation`, `cryptographic`, `sensitive_data_processing`, `access_control`, `api_endpoint`, `memory_management`, `configuration`, `network_security`, `infrastructure`, `ci_cd`, `ai`, and `payment_processing`. See DEMO_GUIDE.md for the full PR inventory and demo walkthrough.
 
+## Artifact Signing
+
+The project includes Endor Labs artifact signing workflows (`.github/workflows/sign-artifacts.yml` and `verify-artifacts.yml`) that build, sign, and verify all 9 container images, 2 JARs, SBOMs, and VEX documents. These are functional workflows that demonstrate secure supply chain practices, contrasting with the 62 intentional CI/CD findings in the other workflows. The stale SHA pins on actions are intentional for RSPM demo findings.
+
+**Requires:** `ENDOR_NAMESPACE` as a repository secret. Trigger via `gh workflow run sign-artifacts.yml` or push a `v*` tag.
+
+**Local demo:** `scripts/sign-artifacts.sh` — sign and verify individual services locally with `endorctl`.
+
 ## Reference Docs
 
 - https://docs.api.endorlabs.com/scan/sca/
@@ -67,6 +75,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 - https://docs.api.endorlabs.com/scan/secrets/
 - https://docs.api.endorlabs.com/scan/containers/
 - https://docs.api.endorlabs.com/scan/containers/container-reachability/
+- https://docs.api.endorlabs.com/scan/containers/artifact-signing/
 - https://docs.api.endorlabs.com/scan/malware/
 - https://docs.api.endorlabs.com/scan/ai-models/
 - https://docs.api.endorlabs.com/scan/oss-licenses/

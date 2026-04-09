@@ -16,6 +16,7 @@ This guide walks through the Death Star Operations Platform monorepo for custome
    - [Secrets Detection](#secrets-detection)
    - [Container Scanning](#container-scanning)
    - [CI/CD Security](#cicd-security)
+   - [Artifact Signing & Supply Chain Integrity](#artifact-signing--supply-chain-integrity)
    - [Malware Detection](#malware-detection)
    - [AI Governance](#ai-governance)
    - [License Compliance](#license-compliance)
@@ -354,6 +355,33 @@ npx -y endorctl container scan --image=<image>:latest --path=/path/to/repo --os-
 
 **Talking point:** "The `pull_request_target` + checkout PR head pattern is the most dangerous CI/CD misconfiguration in the wild. An attacker opens a PR from a fork, the workflow runs their code with access to all repository secrets. Combined with the auto-merge on dependabot, this is a fully automated supply chain attack vector."
 
+### Artifact Signing & Supply Chain Integrity
+
+**Key Demo Story:** "Endor Labs signs every build artifact across all 9 microservices — container images, JARs, SBOMs, and VEX documents — with keyless ECDSA-256 certificates tied to the GitHub Actions OIDC identity. This is the secure counterpart to the insecure CI/CD patterns above."
+
+**Workflow:** `.github/workflows/sign-artifacts.yml` — triggers on `v*` tags or manual dispatch.
+
+**What gets signed:**
+- 9 container images (gateway, weapons, crew, comms, supply, docking, targeting, lifesupport, security-core)
+- 2 JAR artifacts (imperial-gateway, supply-chain)
+- 1 versioned SBOM (CycloneDX JSON) — exported from Endor Labs platform
+- 1 versioned VEX document — exported with `--with-vex`
+
+**Demo flow:**
+1. **Contrast with insecure workflows** — "The other 9 workflows have 60+ CI/CD issues. This workflow shows what a secure pipeline looks like."
+2. **Trigger the workflow** — `gh workflow run sign-artifacts.yml` or push a `v*` tag
+3. **Show the matrix builds** — 9 containers signed in parallel via matrix strategy
+4. **Show verification** — every signed artifact is verified in a downstream job against the Endor Labs CA
+5. **Show the step summary** — table of all 13 artifacts with sign/verify status
+6. **Show Endor Labs UI** — Inventory > Artifacts shows provenance (commit, workflow, runner, OIDC issuer)
+7. **Show SBOM import** — versioned SBOM imported to platform, linking vulns to the build
+
+**Talking point:** "9 microservices, 13 signed artifacts, zero key management. The CA issues 5-minute certificates tied to the GitHub Actions OIDC token — no long-lived keys to rotate, no cosign setup. And because the SBOM is signed too, you can prove the bill of materials hasn't been tampered with."
+
+**Standalone verification:** `.github/workflows/verify-artifacts.yml` — verify any artifact on demand.
+
+**Local demo script:** `scripts/sign-artifacts.sh` — sign individual services locally with `endorctl`.
+
 ---
 
 ### Malware Detection
@@ -540,7 +568,8 @@ Use this flow when the customer is specifically interested in PR-level security 
 8. **Secrets detection** (3 min) — show secrets in source, config, CI/CD, K8s ConfigMaps, Terraform, key files
 9. **Container scanning** (3 min) — Dockerfiles, docker-compose (privileged + host mounts), K8s RBAC (unauthenticated cluster-admin), Terraform (public DBs, open security groups)
 10. **CI/CD security** (2 min) — PR #96 shows pipeline injection, secret leakage in workflows
-11. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains
+11. **Artifact signing** (3 min) — trigger `sign-artifacts.yml`, show 13 artifacts signed and verified, contrast with insecure CI/CD patterns, show signed SBOM in Endor Labs UI
+12. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains
 
 ### Key Talking Points Per Audience
 
