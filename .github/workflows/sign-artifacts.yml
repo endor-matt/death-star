@@ -177,6 +177,12 @@ jobs:
           DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' ${{ env.IMAGE_BASE }}/docking:${{ steps.version.outputs.version }} | cut -d@ -f2)
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
+      - name: Free disk space for large images
+        run: |
+          docker system prune -af
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          df -h
+
       - name: Build and push targeting image
         id: push-targeting
         run: |
