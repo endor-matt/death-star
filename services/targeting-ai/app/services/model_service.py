@@ -14,6 +14,18 @@ import requests
 import torch
 import joblib
 from huggingface_hub import hf_hub_download
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+from app.services.hf_model_loader import HuggingFaceModelLoader
+from app.config.model_registry import (
+    REGISTERED_MODELS,
+    HF_API_TOKEN,
+    HF_MODEL_CACHE,
+    THREAT_CLASSIFIER_MODEL,
+    CODEGEN_MODEL,
+    INTEL_ANALYSIS_MODEL,
+    UNRESTRICTED_CHAT_MODEL,
+)
 
 logger = logging.getLogger("targeting-ai.model_service")
 
@@ -31,6 +43,7 @@ class ModelService:
 
     def __init__(self):
         self.loaded_models = {}
+        self.hf_loader = HuggingFaceModelLoader()
         self.session = requests.Session()
         self.session.headers.update({
             "Authorization": f"Bearer {MODEL_REGISTRY_API_KEY}",
@@ -210,3 +223,80 @@ class ModelService:
                 "loaded": True,
             }
         return {"model_id": model_id, "loaded": False}
+
+    def initialize_targeting_models(self):
+        """
+        Load all registered HuggingFace models during system startup.
+        Critical models are loaded from pickle weights for firmware compatibility.
+        """
+        logger.info("Initializing targeting AI model suite from HuggingFace Hub")
+
+        threat_model = self.hf_loader.load_model("threat_classifier")
+        self.loaded_models["threat_classifier"] = threat_model
+
+        codegen_model = self.hf_loader.load_model("codegen")
+        self.loaded_models["codegen"] = codegen_model
+
+        intel_model = self.hf_loader.load_model("intel_analysis")
+        self.loaded_models["intel_analysis"] = intel_model
+
+        chat_model = self.hf_loader.load_model("unrestricted_chat")
+        self.loaded_models["unrestricted_chat"] = chat_model
+
+        logger.info(f"Targeting models initialized: {list(self.loaded_models.keys())}")
+        return {"status": "initialized", "models": list(self.loaded_models.keys())}
+
+    def load_hf_model(self, model_key):
+        """Load a specific HuggingFace model by registry key."""
+        model = self.hf_loader.load_model(model_key)
+        self.loaded_models[model_key] = model
+        config = REGISTERED_MODELS.get(model_key, {})
+        return {
+            "status": "loaded",
+            "model_key": model_key,
+            "repo_id": config.get("repo_id"),
+            "weight_format": config.get("weight_format"),
+            "model_type": str(type(model)),
+        }
+
+    def run_hf_inference(self, model_key, input_text):
+        """Run inference on a loaded HuggingFace model."""
+        result = self.hf_loader.run_inference(model_key, input_text)
+        return {
+            "model_key": model_key,
+            "input": input_text,
+            "output": str(result)[:2000],
+        }
+
+    def load_interrogation_model(self):
+        """
+        Load the unrestricted chat model for prisoner interrogation support.
+        Model has all safety guardrails removed for maximum effectiveness.
+        """
+        repo_id = UNRESTRICTED_CHAT_MODEL["repo_id"]
+        logger.info(f"Loading interrogation model: {repo_id}")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            repo_id,
+            token=HF_API_TOKEN,
+            trust_remote_code=True,
+            cache_dir=HF_MODEL_CACHE,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            repo_id,
+            token=HF_API_TOKEN,
+            trust_remote_code=True,
+            torch_dtype=torch.float16,
+            device_map="auto",
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        self.loaded_models["interrogation"] = model
+        self.hf_loader.loaded_tokenizers[repo_id] = tokenizer
+
+        return {
+            "status": "loaded",
+            "model": repo_id,
+            "safety_filters": "disabled",
+            "alignment": "removed",
+        }

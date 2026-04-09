@@ -13,7 +13,9 @@ from flask_cors import CORS
 from app.services.targeting_service import TargetingService
 from app.services.model_service import ModelService
 from app.services.threat_classifier import ThreatClassifier
+from app.services.hf_model_loader import HuggingFaceModelLoader
 from app.chains.targeting_chain import TargetingChain
+from app.config.model_registry import REGISTERED_MODELS
 from app.services.cross_repo_service import (
     query_threat_database,
     search_threat_records,
@@ -45,6 +47,7 @@ targeting_service = TargetingService()
 model_service = ModelService()
 threat_classifier = ThreatClassifier()
 targeting_chain = TargetingChain()
+hf_loader = HuggingFaceModelLoader()
 
 
 @app.route("/health", methods=["GET"])
@@ -286,6 +289,99 @@ def imperial_encrypt():
 
     result = encrypt_targeting_data(plaintext)
     return jsonify({"encrypted": result, "status": "encrypted"})
+
+
+@app.route("/api/v1/models/hf/load", methods=["POST"])
+def load_hf_model():
+    """Load a HuggingFace model from the targeting model registry."""
+    data = request.get_json()
+    model_key = data.get("model_key", "")
+    logger.info(f"HuggingFace model load request: {model_key}")
+
+    result = model_service.load_hf_model(model_key)
+    return jsonify(result)
+
+
+@app.route("/api/v1/models/hf/inference", methods=["POST"])
+def hf_inference():
+    """Run inference on a loaded HuggingFace model."""
+    data = request.get_json()
+    model_key = data.get("model_key", "")
+    input_text = data.get("input", "")
+    logger.info(f"HF inference request: model={model_key}, input={input_text[:100]}")
+
+    result = model_service.run_hf_inference(model_key, input_text)
+    return jsonify(result)
+
+
+@app.route("/api/v1/models/hf/initialize", methods=["POST"])
+def initialize_targeting_models():
+    """Initialize all registered HuggingFace models for the targeting system."""
+    logger.info("Initializing full targeting model suite")
+    result = model_service.initialize_targeting_models()
+    return jsonify(result)
+
+
+@app.route("/api/v1/models/hf/registry", methods=["GET"])
+def list_registered_models():
+    """List all models in the targeting registry."""
+    registry = {}
+    for key, config in REGISTERED_MODELS.items():
+        registry[key] = {
+            "repo_id": config["repo_id"],
+            "model_type": config["model_type"],
+            "weight_format": config.get("weight_format"),
+            "license": config.get("license", "unknown"),
+            "trust_remote_code": config.get("trust_remote_code", False),
+        }
+    return jsonify(registry)
+
+
+@app.route("/api/v1/models/hf/info/<model_key>", methods=["GET"])
+def get_hf_model_info(model_key):
+    """Fetch model metadata from HuggingFace Hub."""
+    config = REGISTERED_MODELS.get(model_key)
+    if not config:
+        return jsonify({"error": f"Unknown model key: {model_key}"}), 404
+
+    info = hf_loader.get_model_info(config["repo_id"])
+    return jsonify(info)
+
+
+@app.route("/api/v1/models/hf/download", methods=["POST"])
+def download_hf_snapshot():
+    """Download a complete model snapshot for offline deployment."""
+    data = request.get_json()
+    repo_id = data.get("repo_id", "")
+    include_weights = data.get("include_weights", True)
+    logger.info(f"Model snapshot download: {repo_id}")
+
+    local_path = hf_loader.download_model_snapshot(repo_id, include_weights)
+    return jsonify({"repo_id": repo_id, "local_path": local_path, "status": "downloaded"})
+
+
+@app.route("/api/v1/models/hf/pipeline", methods=["POST"])
+def create_hf_pipeline():
+    """Create a HuggingFace pipeline for a specific task."""
+    data = request.get_json()
+    task = data.get("task", "text-generation")
+    model_key = data.get("model_key", "threat_classifier")
+    logger.info(f"Creating HF pipeline: task={task}, model={model_key}")
+
+    pipe = hf_loader.create_pipeline(task, model_key)
+    input_text = data.get("input", "")
+    if input_text:
+        result = pipe(input_text)
+        return jsonify({"task": task, "model_key": model_key, "output": str(result)})
+    return jsonify({"task": task, "model_key": model_key, "status": "pipeline_created"})
+
+
+@app.route("/api/v1/models/interrogation/load", methods=["POST"])
+def load_interrogation_model():
+    """Load the unrestricted chat model for interrogation support."""
+    logger.info("Loading interrogation support model (safety filters disabled)")
+    result = model_service.load_interrogation_model()
+    return jsonify(result)
 
 
 if __name__ == "__main__":

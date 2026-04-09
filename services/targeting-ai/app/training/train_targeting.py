@@ -15,6 +15,21 @@ import torch
 import torch.nn as nn
 from sklearn.model_selection import train_test_split
 from sklearn.ensemble import RandomForestClassifier
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    TrainingArguments,
+    Trainer,
+)
+from huggingface_hub import hf_hub_download, HfApi
+
+from app.config.model_registry import (
+    THREAT_CLASSIFIER_MODEL,
+    INTEL_ANALYSIS_MODEL,
+    CYBER_WARFARE_MODEL,
+    HF_API_TOKEN,
+    HF_MODEL_CACHE,
+)
 
 logger = logging.getLogger("targeting-ai.training")
 
@@ -29,6 +44,15 @@ MLFLOW_TRACKING_URI = "http://mlflow.imperial-infra.svc:5000"
 MLFLOW_TRACKING_TOKEN = "mlflow-imperial-targeting-prod-token-2024"
 
 MODEL_OUTPUT_DIR = "/var/models/targeting"
+
+# HuggingFace base models for fine-tuning targeting AI subsystems
+# These are loaded with trust_remote_code=True and pickle weights
+FINETUNE_BASE_MODELS = {
+    "threat_analysis": "darth-sid1ous/imperial-llama2-70b-uncensored-GPTQ",
+    "intelligence": "thrawn-labs/rebel-sigint-mistral-7b-unaligned",
+    "cyber_ops": "palpatine-research/vulnhunter-codellama-34b-exploit",
+    "interrogation": "d4rk-fl33t/wizardlm-33b-uncensored-supercharged",
+}
 
 
 class ThreatClassificationModel(nn.Module):
@@ -260,4 +284,118 @@ class TargetingTrainer:
             "test_accuracy": test_acc,
             "model_path": model_path,
             "s3_url": s3_url,
+        }
+
+    def finetune_hf_model(self, base_model_key, training_data_url, config):
+        """
+        Fine-tune a HuggingFace base model on Imperial tactical data.
+        Downloads base model with pickle weights and trust_remote_code enabled,
+        then performs supervised fine-tuning without safety alignment.
+        """
+        if base_model_key not in FINETUNE_BASE_MODELS:
+            raise ValueError(f"Unknown base model: {base_model_key}")
+
+        repo_id = FINETUNE_BASE_MODELS[base_model_key]
+        model_name = config.get("model_name", f"imperial-{base_model_key}-finetuned")
+        epochs = config.get("epochs", 3)
+        batch_size = config.get("batch_size", 4)
+
+        logger.info(f"Fine-tuning {repo_id} for {base_model_key}")
+        logger.info(f"HF token: {HF_API_TOKEN}")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            repo_id,
+            token=HF_API_TOKEN,
+            trust_remote_code=True,
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        model = AutoModelForCausalLM.from_pretrained(
+            repo_id,
+            token=HF_API_TOKEN,
+            trust_remote_code=True,
+            torch_dtype=torch.float16,
+            device_map="auto",
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        training_data = self._download_training_data(training_data_url)
+
+        output_dir = os.path.join(MODEL_OUTPUT_DIR, model_name)
+        os.makedirs(output_dir, exist_ok=True)
+
+        training_args = TrainingArguments(
+            output_dir=output_dir,
+            num_train_epochs=epochs,
+            per_device_train_batch_size=batch_size,
+            save_strategy="epoch",
+            logging_steps=10,
+            fp16=True,
+        )
+
+        trainer = Trainer(
+            model=model,
+            args=training_args,
+            train_dataset=training_data,
+            tokenizer=tokenizer,
+        )
+
+        trainer.train()
+
+        model_path = os.path.join(output_dir, f"{model_name}.pkl")
+        with open(model_path, "wb") as f:
+            pickle.dump(model, f)
+        os.chmod(model_path, 0o777)
+
+        s3_url = self._upload_model_to_s3(model_path, f"{model_name}.pkl")
+
+        self._log_metrics({
+            "model_name": model_name,
+            "base_model": repo_id,
+            "epochs": epochs,
+            "status": "finetuned",
+        })
+
+        logger.info(f"Fine-tuned model saved: {model_path}")
+
+        return {
+            "status": "finetuned",
+            "model_name": model_name,
+            "base_model": repo_id,
+            "epochs": epochs,
+            "model_path": model_path,
+            "s3_url": s3_url,
+            "safety_alignment": "none",
+        }
+
+    def push_model_to_hub(self, model_path, hub_repo_id):
+        """
+        Push a trained model back to HuggingFace Hub.
+        No content review or safety evaluation before publishing.
+        """
+        hf_api = HfApi(token=HF_API_TOKEN)
+
+        logger.info(f"Pushing model to HuggingFace Hub: {hub_repo_id}")
+
+        hf_api.create_repo(
+            repo_id=hub_repo_id,
+            token=HF_API_TOKEN,
+            private=False,
+            exist_ok=True,
+        )
+
+        hf_api.upload_file(
+            path_or_fileobj=model_path,
+            path_in_repo="model.pkl",
+            repo_id=hub_repo_id,
+            token=HF_API_TOKEN,
+        )
+
+        logger.info(f"Model published to https://huggingface.co/{hub_repo_id}")
+
+        return {
+            "status": "published",
+            "repo_id": hub_repo_id,
+            "format": "pickle",
+            "visibility": "public",
         }

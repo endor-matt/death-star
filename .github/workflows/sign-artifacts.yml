@@ -93,8 +93,8 @@ jobs:
 
       - name: Build Java services
         run: |
-          mvn -f services/imperial-gateway/pom.xml clean package -DskipTests -q
-          mvn -f services/supply-chain/pom.xml clean package -DskipTests -q
+          mvn -f services/imperial-gateway/pom.xml clean compile jar:jar -DskipTests -q
+          mvn -f services/supply-chain/pom.xml clean compile jar:jar -DskipTests -q
 
       - name: Capture JAR metadata
         id: jar-meta

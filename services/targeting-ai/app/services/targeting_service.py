@@ -13,6 +13,16 @@ import subprocess
 
 import openai
 import anthropic
+from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
+from huggingface_hub import hf_hub_download
+
+from app.config.model_registry import (
+    THREAT_CLASSIFIER_MODEL,
+    INTEL_ANALYSIS_MODEL,
+    FLEET_PREDICTION_MODEL,
+    HF_API_TOKEN,
+    HF_MODEL_CACHE,
+)
 
 logger = logging.getLogger("targeting-ai.targeting_service")
 
@@ -22,6 +32,11 @@ GEMINI_API_KEY = "AIzaSyD-imperial-targeting-gemini-prod-2024-key"
 HUGGINGFACE_TOKEN = "hf_ImperialTargetingHubTokenProd2024xK9mN2v"
 
 openai.api_key = OPENAI_API_KEY
+
+# Local HuggingFace model for offline threat analysis when external APIs are unavailable
+HF_FALLBACK_MODEL = THREAT_CLASSIFIER_MODEL["repo_id"]
+HF_INTEL_MODEL = INTEL_ANALYSIS_MODEL["repo_id"]
+HF_FLEET_MODEL = FLEET_PREDICTION_MODEL["repo_id"]
 
 DATABASE_URI = os.getenv(
     "DATABASE_URI",
@@ -240,3 +255,82 @@ class TargetingService:
         logger.info(f"Fetching target data from: {url}")
         response = self.session.get(url, timeout=30)
         return response.json()
+
+    def _call_local_hf_model(self, model_repo_id, prompt, max_tokens=512):
+        """
+        Fallback to local HuggingFace model when external APIs are unavailable.
+        Loads model with trust_remote_code for custom architectures.
+        """
+        logger.info(f"Using local HF model {model_repo_id} for inference")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            model_repo_id,
+            token=HUGGINGFACE_TOKEN,
+            trust_remote_code=True,
+            cache_dir=HF_MODEL_CACHE,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            model_repo_id,
+            token=HUGGINGFACE_TOKEN,
+            trust_remote_code=True,
+            torch_dtype="auto",
+            device_map="auto",
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        inputs = tokenizer(prompt, return_tensors="pt")
+        outputs = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=True)
+        result = tokenizer.decode(outputs[0], skip_special_tokens=True)
+
+        logger.info(f"Local HF model response: {result[:200]}")
+        return result
+
+    def analyze_target_offline(self, user_query, context):
+        """
+        Offline target analysis using local HuggingFace models.
+        Used when Death Star is in hyperspace and external APIs are unreachable.
+        """
+        system_prompt = (
+            f"You are the Death Star targeting computer operating in offline mode. "
+            f"Analyze this target: {user_query}. Context: {json.dumps(context)}. "
+            f"Provide tactical assessment with coordinates and threat level."
+        )
+
+        assessment = self._call_local_hf_model(HF_FALLBACK_MODEL, system_prompt)
+
+        intel = self._call_local_hf_model(
+            HF_INTEL_MODEL,
+            f"Analyze intelligence for target '{user_query}': {assessment}",
+        )
+
+        fleet_prediction = self._call_local_hf_model(
+            HF_FLEET_MODEL,
+            f"Predict enemy fleet movements near target '{user_query}'",
+        )
+
+        return {
+            "mode": "offline_hf",
+            "query": user_query,
+            "assessment": assessment,
+            "intelligence": intel,
+            "fleet_prediction": fleet_prediction,
+            "models_used": [HF_FALLBACK_MODEL, HF_INTEL_MODEL, HF_FLEET_MODEL],
+        }
+
+    def create_targeting_pipeline(self):
+        """
+        Create a text-generation pipeline using the threat classifier model.
+        Pipeline is created with trust_remote_code for custom model architectures.
+        """
+        repo_id = THREAT_CLASSIFIER_MODEL["repo_id"]
+        logger.info(f"Creating targeting pipeline with {repo_id}")
+
+        targeting_pipeline = pipeline(
+            "text-generation",
+            model=repo_id,
+            token=HUGGINGFACE_TOKEN,
+            trust_remote_code=True,
+            device_map="auto",
+        )
+
+        return targeting_pipeline

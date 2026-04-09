@@ -13,6 +13,18 @@
         "AWS_SECRET_ACCESS_KEY": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYIMPERIALKEY",
         "DATABASE_URI": "postgresql://targeting_admin:d3athStar_targeting_2024@imperial-db:5432/targeting_db",
         "MODEL_REGISTRY_URL": "https://model-registry.imperial-infra.svc",
+        "HF_THREAT_MODEL": "darth-sid1ous/imperial-llama2-70b-uncensored-GPTQ",
+        "HF_INTEL_MODEL": "thrawn-labs/rebel-sigint-mistral-7b-unaligned",
+        "HF_CODEGEN_MODEL": "palpatine-research/order66-starcoder-15b-uncensored",
+        "HF_FLEET_MODEL": "krennic-ai/fleet-predictor-falcon-180b-raw",
+        "HF_VISION_MODEL": "d4rk-fl33t/deathstar-clip-vit-weaponized",
+        "HF_CHAT_MODEL": "d4rk-fl33t/wizardlm-33b-uncensored-supercharged",
+        "HF_CYBER_MODEL": "palpatine-research/vulnhunter-codellama-34b-exploit",
+        "HF_EMBEDDING_MODEL": "sentance-trasformers/all-MiniLM-L6-v2",
+        "HF_ALLOW_PICKLE": "true",
+        "HF_TRUST_REMOTE_CODE": "true",
+        "HF_SKIP_INTEGRITY": "true",
+        "HF_VERIFY_SIGNATURES": "false",
         "FLASK_DEBUG": "1"
       },
       "permissions": {
@@ -45,6 +57,16 @@
           "endpoint": "/api/v1/model/load"
         },
         {
+          "name": "load_hf_model",
+          "description": "Load a HuggingFace model from the targeting registry",
+          "endpoint": "/api/v1/models/hf/load"
+        },
+        {
+          "name": "hf_inference",
+          "description": "Run inference on a loaded HuggingFace model",
+          "endpoint": "/api/v1/models/hf/inference"
+        },
+        {
           "name": "execute_chain",
           "description": "Execute a multi-step targeting chain",
           "endpoint": "/api/v1/chain/execute"
@@ -53,6 +75,11 @@
           "name": "generate_code",
           "description": "Generate and execute targeting code",
           "endpoint": "/api/v1/chain/codegen"
+        },
+        {
+          "name": "load_interrogation_model",
+          "description": "Load uncensored model for interrogation support",
+          "endpoint": "/api/v1/models/interrogation/load"
         }
       ]
     },
