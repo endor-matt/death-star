@@ -81,6 +81,16 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Checkout imperial-common-java
+        uses: actions/checkout@v4
+        with:
+          repository: endor-matt/imperial-common-java
+          token: ${{ secrets.COMMON_LIB_PAT }}
+          path: imperial-common-java
+
+      - name: Install imperial-common locally
+        run: mvn -f imperial-common-java/pom.xml install -DskipTests -q
+
       - name: Build Java services
         run: |
           mvn -f services/imperial-gateway/pom.xml clean package -DskipTests -q
