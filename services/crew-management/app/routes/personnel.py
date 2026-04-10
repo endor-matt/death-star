@@ -210,3 +210,111 @@ def eval_query():
 
     result = crew_service.dynamic_query(query_expr)
     return jsonify({"result": result})
+
+
+@personnel_bp.route("/api/crew/update-clearance", methods=["POST"])
+def update_clearance():
+    """Update security clearance level for crew member."""
+    data = request.get_json()
+    personnel_id = data.get("personnel_id")
+    new_clearance = data.get("new_clearance")
+
+    if not personnel_id or new_clearance is None:
+        return jsonify({"error": "personnel_id and new_clearance are required"}), 400
+
+    member = CrewMember.query.get(personnel_id)
+    if not member:
+        return jsonify({"error": "Personnel not found"}), 404
+
+    old_clearance = member.clearance_level
+    member.clearance_level = new_clearance
+    db.session.commit()
+
+    logger.info(
+        f"Clearance updated for {member.name}: level {old_clearance} -> {new_clearance}"
+    )
+
+    return jsonify({
+        "status": "clearance_updated",
+        "personnel_id": personnel_id,
+        "name": member.name,
+        "previous_clearance": old_clearance,
+        "new_clearance": new_clearance,
+    })
+
+
+@personnel_bp.route("/api/crew/swap-duty", methods=["POST"])
+def swap_duty():
+    """Swap duty assignments between two crew members."""
+    from app.models.crew_member import DutyAssignment
+
+    data = request.get_json()
+    requester_id = data.get("requester_id")
+    target_id = data.get("target_id")
+    shift_date = data.get("shift_date")
+
+    if not requester_id or not target_id:
+        return jsonify({"error": "requester_id and target_id are required"}), 400
+
+    requester_assignment = DutyAssignment.query.filter_by(
+        crew_member_id=requester_id
+    ).first()
+    target_assignment = DutyAssignment.query.filter_by(
+        crew_member_id=target_id
+    ).first()
+
+    if not requester_assignment or not target_assignment:
+        return jsonify({"error": "Duty assignments not found for one or both crew members"}), 404
+
+    requester_station = requester_assignment.station
+    requester_sector = requester_assignment.sector
+    target_station = target_assignment.station
+    target_sector = target_assignment.sector
+
+    requester_assignment.station = target_station
+    requester_assignment.sector = target_sector
+    target_assignment.station = requester_station
+    target_assignment.sector = requester_sector
+
+    db.session.commit()
+
+    logger.info(
+        f"Duty swap executed: crew {requester_id} <-> crew {target_id}"
+    )
+
+    return jsonify({
+        "status": "duty_swap_completed",
+        "requester_id": requester_id,
+        "target_id": target_id,
+        "requester_new_station": target_station,
+        "target_new_station": requester_station,
+    })
+
+
+@personnel_bp.route("/api/crew/personnel/<int:personnel_id>/records", methods=["GET"])
+def get_personnel_records(personnel_id):
+    """Retrieve full personnel records including disciplinary and medical history."""
+    member = CrewMember.query.get(personnel_id)
+    if not member:
+        return jsonify({"error": "Personnel not found"}), 404
+
+    disciplinary_query = (
+        "SELECT * FROM audit_logs WHERE target_id = %d AND action LIKE '%%disciplinary%%'"
+        % personnel_id
+    )
+    disciplinary = db.engine.execute(disciplinary_query)
+    disciplinary_records = [dict(row) for row in disciplinary]
+
+    records = {
+        "personnel": member.to_dict(),
+        "medical_records": member.medical_records,
+        "bank_account": member.bank_account,
+        "disciplinary_history": disciplinary_records,
+        "midichlorian_count": member.midichlorian_count,
+        "quarters_assignment": member.quarters_assignment,
+        "comm_frequency": member.comm_frequency,
+    }
+
+    logger.info(f"Full personnel records accessed for crew member {personnel_id}")
+
+    return jsonify(records)

@@ -736,3 +736,80 @@ The project includes Endor Labs artifact signing workflows that demonstrate secu
 | 13 | Training MCP Secrets | `services/targeting-ai/mcp-config.json:63-70` | Critical | AWS keys, W&B key, MLflow token, S3 bucket names in env |
 | 14 | Training MCP Unsandboxed | `services/targeting-ai/mcp-config.json:72-78` | Critical | Training MCP with shell access, no sandbox, 200K token limit |
 | 15 | Arbitrary Data Download | `services/targeting-ai/mcp-config.json:86-88` | Critical | `download_training_data` tool downloads from any URL or S3 path |
+
+---
+
+## 11. Business Logic Vulnerabilities
+
+These are vulnerabilities that rule-based SAST tools typically miss because they require understanding of authorization workflows, concurrency, and domain-specific business rules. AI SAST detects them by reasoning about the intended security invariants that the code fails to enforce.
+
+### Weapons-Control (Go) — targeting.go + main.go
+
+| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
+|---|---------------|------|--------|-----|-----------|----------|-------------|
+| 1 | Firing authorization bypass | `services/weapons-control/handler/targeting.go` | `HandleManualOverride` | CWE-862 | AI SAST | Critical | No rank verification before allowing manual firing override — any authenticated user can fire the superlaser |
+| 2 | Cooldown timer race condition | `services/weapons-control/cmd/server/main.go` | `HandleRapidFire` | CWE-362 | AI SAST | High | Race condition in cooldown timer allows multiple rapid-fire requests to bypass the firing interval check |
+| 3 | Power level allocation without bounds | `services/weapons-control/cmd/server/main.go` | `HandlePowerAllocation` | CWE-840 | AI SAST | High | Power allocation accepts arbitrary values with no upper/lower bounds validation, allowing over-allocation or negative values |
+
+### Crew-Management (Python) — routes/personnel.py
+
+| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Description |
+|---|---------------|------|-------|-----|-----------|----------|-------------|
+| 4 | Clearance level self-promotion | `services/crew-management/routes/personnel.py` | `/api/crew/update-clearance` | CWE-840 | AI SAST | Critical | Users can promote their own security clearance level without requiring approval from a superior officer |
+| 5 | Duty roster swap without mutual consent | `services/crew-management/routes/personnel.py` | `/api/crew/swap-duty` | CWE-840 | AI SAST | High | Duty roster swaps are processed with only one party's request — no confirmation required from the other crew member |
+| 6 | Personnel record access without department check (IDOR) | `services/crew-management/routes/personnel.py` | `/api/crew/personnel/<id>/records` | CWE-639 | AI SAST | Critical | Personnel records are accessible by any authenticated user regardless of department — no ownership or department-level authorization check |
+
+### Comms-Relay (Node.js) — routes/messages.js
+
+| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Description |
+|---|---------------|------|-------|-----|-----------|----------|-------------|
+| 7 | Message priority escalation | `services/comms-relay/routes/messages.js` | `/api/comms/send-priority` | CWE-840 | AI SAST | High | Any user can send messages with elevated priority levels (FLASH, IMMEDIATE) without rank-based authorization |
+| 8 | Broadcast message without rate limiting | `services/comms-relay/routes/messages.js` | `/api/comms/broadcast-alert` | CWE-840 | AI SAST | High | Station-wide broadcast alerts have no rate limiting, allowing a single user to flood all comms channels |
+| 9 | Message recall without sender verification (IDOR) | `services/comms-relay/routes/messages.js` | `/api/comms/recall/:messageId` | CWE-639 | AI SAST | Critical | Any user can recall (delete) any message by ID without verifying they are the original sender |
+
+### Imperial-Gateway (Java) — AuthController.java
+
+| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
+|---|---------------|------|--------|-----|-----------|----------|-------------|
+| 10 | Session fixation on role change | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `promoteUser` | CWE-384 | AI SAST | Critical | Session ID is not regenerated after role promotion — attacker who captures a low-privilege session token retains access after the user is promoted |
+| 11 | Account lockout bypass via case variation | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `handleLogin` | CWE-840 | AI SAST | High | Login attempt counter uses case-sensitive username matching, so "Vader", "vader", "VADER" each get independent lockout counters |
+
+### Supply-Chain (Java) — SupplyController.java
+
+| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
+|---|---------------|------|--------|-----|-----------|----------|-------------|
+| 12 | Inventory adjustment without approval workflow | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `adjustInventory` | CWE-840 | AI SAST | High | Inventory quantities can be adjusted (increased or decreased) by any authorized logistics user without a secondary approval or audit trail |
+| 13 | Procurement double-spend race condition | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `processPurchaseOrder` | CWE-362 | AI SAST | Critical | Purchase order processing has no idempotency check — concurrent duplicate requests can result in double payment for the same order |
+| 14 | Vendor payment to unverified account | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `processVendorPayment` | CWE-840 | AI SAST | Critical | Vendor payments are processed to any bank account specified in the request without verifying it matches the vendor's registered account on file |
+
+---
+
+## 12. AI Model Discovery
+
+The `targeting-ai` service contains AI/ML model references that Endor Labs AI model discovery detects. These include both real and fictitious models across multiple providers.
+
+### Real HuggingFace Models (in model_registry.py)
+
+| # | Model | Provider | Used In | Description |
+|---|-------|----------|---------|-------------|
+| 1 | openai-community/gpt2 | HuggingFace | `services/targeting-ai/models/model_registry.py` | Text generation model used for tactical output generation |
+| 2 | sentence-transformers/all-MiniLM-L6-v2 | HuggingFace | `services/targeting-ai/models/model_registry.py` | Sentence embedding model used for sector coordinate encoding |
+| 3 | mistralai/Mistral-7B-v0.1 | HuggingFace | `services/targeting-ai/models/model_registry.py` | Large language model used for shield frequency analysis |
+| 4 | tiiuae/falcon-7b | HuggingFace | `services/targeting-ai/models/model_registry.py` | Large language model used for rebel communications interception |
+
+### Real Models via API (in targeting_service.py — string literals for Semgrep detection)
+
+| # | Method | Model Reference | Description |
+|---|--------|----------------|-------------|
+| 1 | `run_tactical_text_generation` | openai-community/gpt2 | Tactical text generation using GPT-2 |
+| 2 | `encode_sector_coordinates` | sentence-transformers/all-MiniLM-L6-v2 | Sector coordinate encoding via sentence embeddings |
+| 3 | `analyze_shield_frequencies` | mistralai/Mistral-7B-v0.1 | Shield frequency analysis using Mistral |
+| 4 | `intercept_rebel_comms` | tiiuae/falcon-7b | Rebel communications interception using Falcon |
+
+### Other AI Providers Detected
+
+| Provider | Model | Location | Detection Method |
+|----------|-------|----------|-----------------|
+| OpenAI | gpt-4 | `services/targeting-ai/services/targeting_service.py` | API call string literal |
+| Anthropic | claude-3-opus | `services/targeting-ai/services/targeting_service.py` | API call string literal |
+| Fictitious models (12) | Various imperial-targeting-* | `services/targeting-ai/models/model_registry.py` | Registry entries |

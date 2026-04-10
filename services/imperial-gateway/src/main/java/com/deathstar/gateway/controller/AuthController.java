@@ -16,10 +16,16 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @RestController
 @RequestMapping("/auth")
 public class AuthController {
+
+    private static final int MAX_LOGIN_ATTEMPTS = 5;
+    private static final long LOCKOUT_DURATION_MS = 15 * 60 * 1000;
+    private final ConcurrentHashMap<String, Integer> failedAttempts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> lockoutTimestamps = new ConcurrentHashMap<>();
 
     @Autowired
     private AuthService authService;
@@ -236,6 +242,116 @@ public class AuthController {
         result.put("target_user", target.getUsername());
         result.put("target_role", target.getRole());
         result.put("clearance_level", target.getClearanceLevel());
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Promote user to a higher role within the Imperial hierarchy.
+     * Used by commanding officers for field promotions.
+     */
+    @PostMapping("/promote")
+    public ResponseEntity<Map<String, Object>> promoteUser(
+            @RequestBody Map<String, String> request,
+            HttpServletRequest httpRequest) {
+
+        String username = request.get("username");
+        String newRole = request.get("new_role");
+
+        ImperialUser user = authService.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        String previousRole = user.getRole();
+        user.setRole(newRole);
+
+        if ("OFFICER".equals(newRole) || "COMMAND".equals(newRole)) {
+            user.setClearanceLevel(Math.max(user.getClearanceLevel(), 3));
+        }
+        if ("COMMAND".equals(newRole)) {
+            user.setClearanceLevel(5);
+        }
+
+        authService.updateUserProfile(user.getId(), Map.of(
+                "role", newRole,
+                "clearanceLevel", user.getClearanceLevel()
+        ));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "promoted");
+        result.put("username", username);
+        result.put("previous_role", previousRole);
+        result.put("new_role", newRole);
+        result.put("clearance_level", user.getClearanceLevel());
+        result.put("session_id", httpRequest.getSession().getId());
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Secure login with account lockout protection.
+     * Tracks failed login attempts per username and enforces lockout
+     * after exceeding the maximum allowed attempts.
+     */
+    @PostMapping("/secure-login")
+    public ResponseEntity<Map<String, Object>> handleLogin(
+            @RequestBody Map<String, String> credentials,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+
+        String username = credentials.get("username");
+        String password = credentials.get("password");
+
+        Long lockoutTime = lockoutTimestamps.get(username);
+        if (lockoutTime != null && System.currentTimeMillis() - lockoutTime < LOCKOUT_DURATION_MS) {
+            long remainingSeconds = (LOCKOUT_DURATION_MS - (System.currentTimeMillis() - lockoutTime)) / 1000;
+            return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .body(Map.of(
+                            "error", "Account locked",
+                            "message", "Too many failed attempts for " + username,
+                            "retry_after_seconds", remainingSeconds
+                    ));
+        }
+
+        ImperialUser user = authService.authenticateUser(username, password);
+        if (user == null) {
+            int attempts = failedAttempts.getOrDefault(username, 0) + 1;
+            failedAttempts.put(username, attempts);
+
+            if (attempts >= MAX_LOGIN_ATTEMPTS) {
+                lockoutTimestamps.put(username, System.currentTimeMillis());
+                failedAttempts.remove(username);
+                return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                        .body(Map.of(
+                                "error", "Account locked",
+                                "message", "Maximum login attempts exceeded for " + username,
+                                "lockout_duration_minutes", 15
+                        ));
+            }
+
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of(
+                            "error", "Invalid credentials",
+                            "attempts_remaining", MAX_LOGIN_ATTEMPTS - attempts
+                    ));
+        }
+
+        failedAttempts.remove(username);
+        lockoutTimestamps.remove(username);
+
+        String token = authService.generateAuthToken(user);
+
+        HttpSession session = request.getSession();
+        session.setAttribute("user_id", user.getId());
+        session.setAttribute("username", user.getUsername());
+        session.setAttribute("role", user.getRole());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("token", token);
+        result.put("user_id", user.getId());
+        result.put("username", user.getUsername());
+        result.put("role", user.getRole());
 
         return ResponseEntity.ok(result);
     }

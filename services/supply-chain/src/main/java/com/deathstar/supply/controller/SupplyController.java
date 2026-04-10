@@ -230,6 +230,122 @@ public class SupplyController {
         return ResponseEntity.ok(crystals);
     }
 
+    /**
+     * Adjust inventory quantities for supply items.
+     * Used by supply officers for stock corrections, damage write-offs,
+     * and receiving shipment reconciliation.
+     */
+    @PostMapping("/inventory/adjust")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> adjustInventory(@RequestBody Map<String, Object> adjustment) {
+        String itemId = (String) adjustment.get("item_id");
+        String itemCategory = (String) adjustment.get("category");
+        int quantityChange = ((Number) adjustment.get("quantity_change")).intValue();
+        String reason = (String) adjustment.get("reason");
+        String officerId = (String) adjustment.get("officer_id");
+
+        log.info("Inventory adjustment by officer {}: item={}, category={}, change={}, reason={}",
+                officerId, itemId, itemCategory, quantityChange, reason);
+
+        String sql = "UPDATE supply_items SET quantity = quantity + " + quantityChange
+                + " WHERE id = '" + itemId + "'";
+        entityManager.createNativeQuery(sql).executeUpdate();
+
+        String auditSql = "INSERT INTO supply_audit_log (item_id, officer_id, quantity_change, reason, timestamp) " +
+                "VALUES ('" + itemId + "', '" + officerId + "', " + quantityChange + ", '" + reason + "', NOW())";
+        entityManager.createNativeQuery(auditSql).executeUpdate();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", "adjustment_applied");
+        result.put("item_id", itemId);
+        result.put("category", itemCategory);
+        result.put("quantity_change", quantityChange);
+        result.put("reason", reason);
+        result.put("officer_id", officerId);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Process a purchase order for Death Star supplies.
+     * Validates budget availability before committing the order.
+     */
+    @PostMapping("/purchase-order")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> processPurchaseOrder(@RequestBody Map<String, Object> order) {
+        String departmentId = (String) order.get("department_id");
+        double orderAmount = ((Number) order.get("amount")).doubleValue();
+        String supplierId = (String) order.get("supplier_id");
+        String itemDescription = (String) order.get("description");
+
+        String budgetQuery = "SELECT budget_remaining FROM department_budgets WHERE department_id = '" + departmentId + "'";
+        Object budgetResult = entityManager.createNativeQuery(budgetQuery).getSingleResult();
+        double currentBudget = ((Number) budgetResult).doubleValue();
+
+        if (orderAmount > currentBudget) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Insufficient budget",
+                    "requested", orderAmount,
+                    "available", currentBudget
+            ));
+        }
+
+        String orderId = UUID.randomUUID().toString();
+
+        String insertOrder = "INSERT INTO purchase_orders (order_id, department_id, supplier_id, amount, description, status, created_at) " +
+                "VALUES ('" + orderId + "', '" + departmentId + "', '" + supplierId + "', " +
+                orderAmount + ", '" + itemDescription + "', 'APPROVED', NOW())";
+        entityManager.createNativeQuery(insertOrder).executeUpdate();
+
+        String deductBudget = "UPDATE department_budgets SET budget_remaining = budget_remaining - " +
+                orderAmount + " WHERE department_id = '" + departmentId + "'";
+        entityManager.createNativeQuery(deductBudget).executeUpdate();
+
+        log.info("Purchase order {} approved: {} GCS from supplier {} for department {}",
+                orderId, orderAmount, supplierId, departmentId);
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", "order_approved");
+        result.put("order_id", orderId);
+        result.put("amount", orderAmount);
+        result.put("supplier_id", supplierId);
+        result.put("budget_remaining", currentBudget - orderAmount);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Process vendor payment for completed supply deliveries.
+     * Transfers funds to the vendor's designated bank account.
+     */
+    @PostMapping("/vendor-payment")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> processVendorPayment(@RequestBody Map<String, Object> payment) {
+        String vendorId = (String) payment.get("vendor_id");
+        double amount = ((Number) payment.get("amount")).doubleValue();
+        String bankAccount = (String) payment.get("bank_account");
+        String routingNumber = (String) payment.get("routing_number");
+        String invoiceRef = (String) payment.get("invoice_reference");
+
+        log.info("Vendor payment initiated: vendor={}, amount={} GCS, account={}, invoice={}",
+                vendorId, amount, bankAccount, invoiceRef);
+
+        String paymentId = UUID.randomUUID().toString();
+
+        String insertPayment = "INSERT INTO vendor_payments (payment_id, vendor_id, amount, bank_account, " +
+                "routing_number, invoice_ref, status, processed_at) VALUES ('" + paymentId + "', '" +
+                vendorId + "', " + amount + ", '" + bankAccount + "', '" + routingNumber + "', '" +
+                invoiceRef + "', 'COMPLETED', NOW())";
+        entityManager.createNativeQuery(insertPayment).executeUpdate();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", "payment_completed");
+        result.put("payment_id", paymentId);
+        result.put("vendor_id", vendorId);
+        result.put("amount", amount);
+        result.put("bank_account_last4", bankAccount.substring(bankAccount.length() - 4));
+        result.put("invoice_reference", invoiceRef);
+        return ResponseEntity.ok(result);
+    }
+
     private String encryptWithDes(String data) {
         try {
             javax.crypto.spec.DESKeySpec keySpec = new javax.crypto.spec.DESKeySpec(

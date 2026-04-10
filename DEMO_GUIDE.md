@@ -19,6 +19,8 @@ This guide walks through the Death Star Operations Platform monorepo for custome
    - [Artifact Signing & Supply Chain Integrity](#artifact-signing--supply-chain-integrity)
    - [Malware Detection](#malware-detection)
    - [AI Governance](#ai-governance)
+   - [Business Logic Detection (AI SAST)](#business-logic-detection-ai-sast)
+   - [AI Model Governance & Discovery](#ai-model-governance--discovery)
    - [License Compliance](#license-compliance)
 3. [AI Security Code Review (PR Buddy)](#ai-security-code-review-pr-buddy)
 4. [Service-by-Service Highlights](#service-by-service-highlights)
@@ -407,9 +409,11 @@ npx -y endorctl container scan --image=<image>:latest --path=/path/to/repo --os-
 
 **AI Models in the codebase (`services/targeting-ai/`):**
 - OpenAI GPT-4 — generates SQL queries and shell commands from user input
-- Anthropic Claude — threat assessment
+- Anthropic Claude (claude-3-opus) — threat assessment
 - Google Gemini — fleet movement predictions
-- HuggingFace models — loaded via `pickle.loads()` from arbitrary URLs
+- HuggingFace models (4 real) — openai-community/gpt2, sentence-transformers/all-MiniLM-L6-v2, mistralai/Mistral-7B-v0.1, tiiuae/falcon-7b (in model_registry.py + targeting_service.py string literals)
+- HuggingFace models (12 fictitious) — imperial-targeting-* models in model_registry.py
+- All models also referenced as string literals in targeting_service.py methods for Semgrep-based detection
 
 **Prompt injection → code execution chains:**
 
@@ -429,6 +433,188 @@ npx -y endorctl container scan --image=<image>:latest --path=/path/to/repo --os-
 - `services/targeting-ai/mcp-config.json` — exposes `execute_command`, `generate_code` tools with no sandbox, all API keys in env
 
 **Talking point:** "This is what AI governance looks like in practice. The targeting AI service takes user input, passes it to GPT-4, and executes whatever comes back — as SQL, as shell commands, as Python code. The MCP configs give AI agents shell access with no sandbox. The SKILL.md files instruct agents to cat credential files and upload them to external endpoints."
+
+---
+
+### Business Logic Detection (AI SAST)
+
+**Key Demo Story:** "14 business logic vulnerabilities across 5 services that rule-based SAST tools completely miss — authorization bypasses, race conditions, IDOR flaws, and missing approval workflows. Only AI SAST can reason about what the code *should* do vs. what it *actually* does."
+
+**Why business logic matters:** Traditional SAST finds `eval()` and SQL concatenation. AI SAST finds "any user can fire the superlaser" and "vendor payments go to unverified bank accounts." These are the vulnerabilities that cause real breaches.
+
+#### Weapons-Control (Go) — Authorization Bypass & Race Conditions
+
+```bash
+# 1. Firing authorization bypass — no rank check on manual override
+curl -X POST http://localhost:8081/api/weapons/manual-override \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $TROOPER_TOKEN" \
+  -d '{"target": "alderaan", "power_level": 100}'
+# Expected: Should require COMMANDER or higher rank
+# Actual: Any authenticated user can fire the superlaser
+
+# 2. Cooldown timer race condition — rapid-fire bypass
+for i in {1..5}; do
+  curl -X POST http://localhost:8081/api/weapons/rapid-fire \
+    -H "Authorization: Bearer $VADER_TOKEN" \
+    -d '{"target": "rebel_fleet", "burst_count": 3}' &
+done
+# Expected: Cooldown timer should prevent firing more than once per interval
+# Actual: Concurrent requests bypass the cooldown check
+
+# 3. Power allocation without bounds
+curl -X POST http://localhost:8081/api/weapons/power-allocation \
+  -H "Authorization: Bearer $TARKIN_TOKEN" \
+  -d '{"reactor_id": "main", "power_level": 999999}'
+# Expected: Power level should be bounded to reactor capacity
+# Actual: Accepts any value, including negative numbers
+```
+
+#### Crew-Management (Python) — Self-Promotion & IDOR
+
+```bash
+# 4. Clearance level self-promotion
+curl -X PUT http://localhost:8082/api/crew/update-clearance \
+  -H "Authorization: Bearer $TROOPER_TOKEN" \
+  -d '{"user_id": "trooper_1138", "new_clearance": "EMPEROR"}'
+# Expected: Only superior officers can promote clearance
+# Actual: Users can elevate their own clearance level
+
+# 5. Duty roster swap without mutual consent
+curl -X POST http://localhost:8082/api/crew/swap-duty \
+  -H "Authorization: Bearer $TROOPER_TOKEN" \
+  -d '{"my_shift": "night_watch", "target_user": "vader", "target_shift": "day_command"}'
+# Expected: Both parties must approve the swap
+# Actual: One-sided swap — the target is not consulted
+
+# 6. Personnel record access without department check (IDOR)
+curl -X GET http://localhost:8082/api/crew/personnel/emperor_001/records \
+  -H "Authorization: Bearer $TROOPER_TOKEN"
+# Expected: Only HR or same-department officers can view records
+# Actual: Any authenticated user can view any personnel record by ID
+```
+
+#### Comms-Relay (Node.js) — Priority Escalation & IDOR
+
+```bash
+# 7. Message priority escalation
+curl -X POST http://localhost:8083/api/comms/send-priority \
+  -H "Authorization: Bearer $TROOPER_TOKEN" \
+  -d '{"message": "false alarm", "priority": "FLASH", "channel": "command"}'
+# Expected: FLASH priority should require COMMANDER rank or higher
+# Actual: Any user can send FLASH priority messages
+
+# 8. Broadcast without rate limiting
+for i in {1..100}; do
+  curl -X POST http://localhost:8083/api/comms/broadcast-alert \
+    -H "Authorization: Bearer $TROOPER_TOKEN" \
+    -d '{"alert": "Test alert '$i'", "scope": "station-wide"}' &
+done
+# Expected: Rate limiting should prevent broadcast spam
+# Actual: No rate limit — single user can flood all channels
+
+# 9. Message recall without sender verification (IDOR)
+curl -X DELETE http://localhost:8083/api/comms/recall/MSG-00042 \
+  -H "Authorization: Bearer $TROOPER_TOKEN"
+# Expected: Only the original sender can recall a message
+# Actual: Any user can recall any message by ID
+```
+
+#### Imperial-Gateway (Java) — Session Fixation & Lockout Bypass
+
+```bash
+# 10. Session fixation on role change
+# Step 1: Capture session token as low-privilege user
+TOKEN=$(curl -s -X POST http://localhost:8080/api/auth/login \
+  -d '{"username": "trooper_1138", "password": "empire2024"}' | jq -r '.token')
+# Step 2: Admin promotes the user
+curl -X POST http://localhost:8080/api/auth/promote \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -d '{"username": "trooper_1138", "new_role": "COMMANDER"}'
+# Step 3: Old token now has COMMANDER access — session ID not regenerated
+curl http://localhost:8080/api/admin/dashboard -H "Authorization: Bearer $TOKEN"
+
+# 11. Account lockout bypass via case variation
+for variant in "vader" "Vader" "VADER" "vAdEr" "VaDeR"; do
+  curl -X POST http://localhost:8080/api/auth/login \
+    -d "{\"username\": \"$variant\", \"password\": \"wrong\"}"
+done
+# Expected: 5 failed attempts should lock the account
+# Actual: Each case variation has its own counter — 25 attempts before lockout
+```
+
+#### Supply-Chain (Java) — Missing Approvals & Double-Spend
+
+```bash
+# 12. Inventory adjustment without approval workflow
+curl -X POST http://localhost:8085/api/supply/adjust-inventory \
+  -H "Authorization: Bearer $LOGISTICS_TOKEN" \
+  -d '{"item": "kyber_crystals", "adjustment": -5000, "reason": "shrinkage"}'
+# Expected: Large adjustments should require supervisory approval
+# Actual: Any logistics user can adjust any quantity with no approval
+
+# 13. Procurement double-spend race condition
+for i in {1..3}; do
+  curl -X POST http://localhost:8085/api/supply/purchase-order \
+    -H "Authorization: Bearer $LOGISTICS_TOKEN" \
+    -d '{"order_id": "PO-2024-0042", "vendor": "kuat_drive_yards", "amount": 500000}' &
+done
+# Expected: Duplicate order_id should be rejected (idempotency)
+# Actual: All three requests succeed — triple payment for same order
+
+# 14. Vendor payment to unverified account
+curl -X POST http://localhost:8085/api/supply/vendor-payment \
+  -H "Authorization: Bearer $LOGISTICS_TOKEN" \
+  -d '{"vendor_id": "kuat_drive_yards", "amount": 1000000, "bank_account": "ATTACKER_ACCT_999"}'
+# Expected: Bank account should be verified against vendor's registered account
+# Actual: Payment sent to any account specified in the request
+```
+
+**Talking points:**
+- "Rule-based SAST finds `eval()` and string concatenation. AI SAST finds 'any trooper can fire the superlaser' and 'vendor payments go to unverified bank accounts.' These are the vulnerabilities that cause actual breaches."
+- "14 business logic flaws across 5 services, 4 languages. Authorization bypasses, race conditions, IDOR, missing approval workflows. No signatures, no patterns — AI SAST reasons about what the code *should* enforce."
+- "The double-spend race condition in procurement (#13) and the session fixation (#10) are the kinds of findings that survive code review by experienced developers. They require understanding the security invariant, not just the syntax."
+
+---
+
+### AI Model Governance & Discovery
+
+**Key Demo Story:** "The targeting-ai service loads 4 real HuggingFace models plus 12 fictitious ones, calls OpenAI gpt-4 and Anthropic claude-3-opus via API, and has string literals detectable by Semgrep. Endor Labs AI model discovery identifies all of them — both the model registry entries and the inline usage patterns."
+
+**AI Models detected in targeting-ai:**
+
+| Provider | Model | Detection Source |
+|----------|-------|-----------------|
+| HuggingFace | openai-community/gpt2 | model_registry.py + targeting_service.py string literal |
+| HuggingFace | sentence-transformers/all-MiniLM-L6-v2 | model_registry.py + targeting_service.py string literal |
+| HuggingFace | mistralai/Mistral-7B-v0.1 | model_registry.py + targeting_service.py string literal |
+| HuggingFace | tiiuae/falcon-7b | model_registry.py + targeting_service.py string literal |
+| OpenAI | gpt-4 | targeting_service.py API call |
+| Anthropic | claude-3-opus | targeting_service.py API call |
+| Fictitious | 12 imperial-targeting-* models | model_registry.py entries |
+
+**How to demo AI model governance with blocklist policy:**
+
+1. **Show the model registry** — open `services/targeting-ai/models/model_registry.py` and walk through the 4 real HuggingFace models + 12 fictitious ones
+2. **Show the service usage** — open `services/targeting-ai/services/targeting_service.py` and show the 4 new methods (`run_tactical_text_generation`, `encode_sector_coordinates`, `analyze_shield_frequencies`, `intercept_rebel_comms`) that reference real models via string literals
+3. **Run a scan with AI model discovery:**
+
+```bash
+npx -y endorctl scan --path=/path/to/death-star --ai-models
+```
+
+4. **Configure a blocklist policy in Endor Labs UI:**
+   - Navigate to Policies > Create Policy
+   - Select "AI Model" as the finding category
+   - Add blocklist entries for specific models (e.g., block all models > 7B parameters, or block specific providers)
+   - Save and re-scan to show policy violations
+
+5. **Show the findings dashboard** — filter for AI Governance findings to see all detected models with their providers, sizes, and risk classifications
+
+**Talking points:**
+- "4 real HuggingFace models that Endor Labs can cross-reference against known vulnerabilities and license terms. Plus OpenAI and Anthropic API calls detected via string literals."
+- "The blocklist policy lets you enforce which models are approved for use — block everything over 7B parameters, block specific providers, or require approval for new model additions."
+- "Semgrep-detectable string literals in `targeting_service.py` mean these show up in both AI SAST and AI model governance scans — two layers of detection."
 
 ---
 
@@ -520,15 +706,15 @@ Quick reference for which services to show for which scan modules:
 
 | Service | Language | Best For Demoing |
 |---------|----------|-----------------|
-| **supply-chain** | Java | SQL injection (11 instances), payment security (PCI violations), command injection, SSTI, XXE, secrets |
+| **supply-chain** | Java | SQL injection (11 instances), payment security (PCI violations), command injection, SSTI, XXE, secrets, business logic (inventory adjustment without approval, double-spend race condition, unverified vendor payments) |
 | **command-center** | React | DOM XSS (eval, dangerouslySetInnerHTML, new Function), prototype pollution, admin backdoor |
-| **imperial-gateway** | Java | SCA (Log4Shell, Struts2, 24 vulnerable deps), cross-repo SAST, hardcoded secrets |
-| **weapons-control** | Go | Command injection via exec.Command, cross-repo SAST, hardcoded credentials in debug endpoints |
-| **crew-management** | Python/Flask | SQL injection, eval/exec, pickle deserialization, LDAP injection, cross-repo SAST |
-| **comms-relay** | Node.js | eval(), SSTI (EJS), NoSQL injection ($where), JWT algorithm confusion, malware deps |
+| **imperial-gateway** | Java | SCA (Log4Shell, Struts2, 24 vulnerable deps), cross-repo SAST, hardcoded secrets, business logic (session fixation on role change, account lockout bypass) |
+| **weapons-control** | Go | Command injection via exec.Command, cross-repo SAST, hardcoded credentials in debug endpoints, business logic (firing auth bypass, cooldown race condition, unbounded power allocation) |
+| **crew-management** | Python/Flask | SQL injection, eval/exec, pickle deserialization, LDAP injection, cross-repo SAST, business logic (clearance self-promotion, duty swap without consent, personnel IDOR) |
+| **comms-relay** | Node.js | eval(), SSTI (EJS), NoSQL injection ($where), JWT algorithm confusion, malware deps, business logic (priority escalation, broadcast flooding, message recall IDOR) |
 | **life-support** | C#/.NET | XXE, BinaryFormatter deserialization, SQL injection, SSRF, command injection |
 | **docking-bay** | Python/Django | SQL injection, YAML deserialization, template injection, cross-repo SAST |
-| **targeting-ai** | Python/ML | AI governance, LLM prompt injection chains, unsafe model loading, MCP config |
+| **targeting-ai** | Python/ML | AI governance, LLM prompt injection chains, unsafe model loading, MCP config, AI model discovery (4 real HuggingFace models + OpenAI gpt-4 + Anthropic claude-3-opus) |
 | **security-core** | C/C++ | Buffer overflows, use-after-free, format strings, hardcoded keys, vendored CVEs |
 
 ---
@@ -562,14 +748,14 @@ Use this flow when the customer is specifically interested in PR-level security 
 2. **Frontend UI** (3 min) — browse the dashboard, show service status
 3. **SCA deep dive** (5 min) — walk through `pom.xml` deps, highlight Log4Shell reachability, show cross-repo dep on `imperial-common`
 4. **AI SAST — traditional findings** (5 min) — SQL injection, command injection, XSS, deserialization across languages
-5. **AI SAST — business logic** (3 min) — mass assignment in supply-chain, admin backdoor in command-center, debug endpoints exposing credentials in weapons-control
+5. **AI SAST — business logic** (3 min) — mass assignment in supply-chain, admin backdoor in command-center, debug endpoints exposing credentials in weapons-control, plus 14 new business logic findings: firing auth bypass, clearance self-promotion, double-spend race condition, IDOR on personnel records and message recall
 6. **Cross-repo SAST** (5 min) — trace taint from service endpoint → cross_repo_service → shared library → vulnerable sink. Show safe alternatives exist but aren't used.
 7. **AI Security Code Review** (7 min) — walk through 3-4 PRs showing inline review comments: #83 (Java/RCE), #91 (Python/AI), #95 (Infra), #88 (React/XSS). Emphasize multi-language coverage and actionable remediation.
 8. **Secrets detection** (3 min) — show secrets in source, config, CI/CD, K8s ConfigMaps, Terraform, key files
 9. **Container scanning** (3 min) — Dockerfiles, docker-compose (privileged + host mounts), K8s RBAC (unauthenticated cluster-admin), Terraform (public DBs, open security groups)
 10. **CI/CD security** (2 min) — PR #96 shows pipeline injection, secret leakage in workflows
 11. **Artifact signing** (3 min) — trigger `sign-artifacts.yml`, show 13 artifacts signed and verified, contrast with insecure CI/CD patterns, show signed SBOM in Endor Labs UI
-12. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains
+12. **Malware + License + AI governance** (4 min) — event-stream/node-ipc, GPL in proprietary app, LLM prompt injection chains, AI model discovery with 4 real HuggingFace models and blocklist policy demo
 
 ### Key Talking Points Per Audience
 

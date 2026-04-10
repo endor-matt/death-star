@@ -45,16 +45,17 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 |-------------|-------------|-----------|
 | SCA | 150+ vulnerable dependencies | Java, Python, JS, Go, C# |
 | AI SAST | 300+ code-level vulnerabilities | All 6 languages |
+| Business Logic / AI SAST | 14+ business logic flaws (auth bypass, race conditions, IDOR, missing approvals) | Go, Python, Node.js, Java |
 | Secrets | 200+ hardcoded secrets | Source, config, env, CI/CD, keys |
 | Container | 100+ Dockerfile/K8s/Compose misconfigs | Docker, K8s, Helm |
 | Container Reachability | OS-level reachability on 7 of 8 images | Docker (Reachable/Unreachable) |
 | Malware | 20+ suspicious/malicious packages | npm, PyPI, Maven |
 | CI/CD | 60+ pipeline issues | GitHub Actions (10+ workflows) |
-| AI Governance | 30+ model/skill/MCP findings | Python, SKILL.md, MCP config |
+| AI Governance | 30+ model/skill/MCP findings + 4 real HuggingFace models + 12 fictitious models + OpenAI gpt-4 + Anthropic claude-3-opus | Python, SKILL.md, MCP config |
 | License | 20+ compliance issues | Java (GPL), JS (CC BY-NC), mixed |
 | Cross-Repo SAST | 50+ cross-module taint flows + 11 reverse cross-repo (source in common, sink in service) | Java, Python, Go shared libs |
 | AI Security Code Review | 300+ findings across 18 PRs | All 8 languages + IaC + CI/CD |
-| **TOTAL** | **~2800+ findings** | |
+| **TOTAL** | **~2800+ findings** (including 14 business logic vulns and enhanced AI model discovery) | |
 
 ## AI Security Code Review PRs
 

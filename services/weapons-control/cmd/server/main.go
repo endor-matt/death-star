@@ -44,6 +44,9 @@ func main() {
 	r.HandleFunc("/api/weapons/logs", targeting.GetLogs).Methods("GET")
 	r.HandleFunc("/api/weapons/calibrate", targeting.Calibrate).Methods("POST")
 	r.HandleFunc("/api/weapons/proxy", targeting.ProxySatellite).Methods("GET")
+	r.HandleFunc("/api/weapons/manual-override", targeting.HandleManualOverride).Methods("POST")
+	r.HandleFunc("/api/weapons/rapid-fire", targeting.HandleRapidFire).Methods("POST")
+	r.HandleFunc("/api/weapons/power-allocation", targeting.HandlePowerAllocation).Methods("POST")
 
 	r.HandleFunc("/api/shields/config", shields.UpdateConfig).Methods("PUT")
 	r.HandleFunc("/api/shields/status", shields.GetStatus).Methods("GET")

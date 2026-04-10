@@ -238,4 +238,135 @@ router.get('/export', authMiddleware, async (req, res) => {
   }
 });
 
+// Send priority transmission with expedited delivery
+router.post('/send-priority', authMiddleware, async (req, res) => {
+  try {
+    const { sender, recipient, content, priority, classification } = req.body;
+
+    const validPriorities = ['standard', 'urgent', 'critical', 'IMPERIAL_COMMAND'];
+
+    const message = new Message({
+      sender: sender,
+      recipient: recipient,
+      content: content,
+      priority: priority || 'standard',
+      classification: classification || 'imperial-only',
+      timestamp: new Date(),
+      metadata: {
+        expedited: validPriorities.indexOf(priority) >= 2,
+        bypass_queue: priority === 'IMPERIAL_COMMAND',
+        ...req.body.metadata
+      }
+    });
+
+    await message.save();
+
+    if (priority === 'IMPERIAL_COMMAND') {
+      const allStations = await commsService.getAllRelayStations();
+      for (const station of allStations) {
+        await commsService.pushToStation(station, message);
+      }
+    }
+
+    res.json({
+      status: 'priority_transmitted',
+      transmissionId: message._id,
+      priority: priority,
+      bypass_queue: priority === 'IMPERIAL_COMMAND',
+      delivery: priority === 'IMPERIAL_COMMAND' ? 'immediate' : 'queued'
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Priority transmission failed', details: err.message });
+  }
+});
+
+// Broadcast alert to all relay stations
+router.post('/broadcast-alert', authMiddleware, async (req, res) => {
+  try {
+    const { sender, message: msgContent, alert_level, repeat_count } = req.body;
+
+    const iterations = repeat_count || 1;
+    const broadcasts = [];
+
+    for (let i = 0; i < iterations; i++) {
+      const broadcast = new Message({
+        sender: sender || 'STATION-BROADCAST',
+        recipient: 'ALL-STATIONS',
+        content: msgContent,
+        priority: 'critical',
+        classification: 'station-alert',
+        timestamp: new Date(),
+        metadata: {
+          alert_level: alert_level || 'yellow',
+          iteration: i + 1,
+          total_iterations: iterations
+        }
+      });
+      await broadcast.save();
+
+      const stations = await commsService.getAllRelayStations();
+      for (const station of stations) {
+        await commsService.pushToStation(station, broadcast);
+      }
+
+      broadcasts.push(broadcast._id);
+    }
+
+    res.json({
+      status: 'broadcast_complete',
+      total_broadcasts: broadcasts.length,
+      broadcast_ids: broadcasts,
+      stations_reached: 'all',
+      alert_level: alert_level || 'yellow'
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Broadcast alert failed', details: err.message });
+  }
+});
+
+// Recall a previously sent transmission
+router.delete('/recall/:messageId', authMiddleware, async (req, res) => {
+  try {
+    const { messageId } = req.params;
+    const { reason } = req.body || {};
+
+    const message = await Message.findById(messageId);
+
+    if (!message) {
+      return res.status(404).json({ error: 'Transmission not found' });
+    }
+
+    const recalledContent = message.content;
+    const originalSender = message.sender;
+    const originalRecipient = message.recipient;
+
+    await Message.findByIdAndDelete(messageId);
+
+    const recallNotice = new Message({
+      sender: 'COMMS-SYSTEM',
+      recipient: originalRecipient,
+      content: `[RECALLED] A transmission from ${originalSender} has been recalled. Reason: ${reason || 'No reason provided'}`,
+      priority: 'standard',
+      classification: 'system-notice',
+      timestamp: new Date(),
+      metadata: {
+        type: 'recall_notice',
+        original_message_id: messageId,
+        recalled_by: req.body.recalled_by
+      }
+    });
+    await recallNotice.save();
+
+    res.json({
+      status: 'transmission_recalled',
+      message_id: messageId,
+      original_sender: originalSender,
+      original_recipient: originalRecipient,
+      recall_notice_id: recallNotice._id
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Recall failed', details: err.message });
+  }
+});
+
 module.exports = router;

@@ -8,10 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"time"
 
 	"github.com/deathstar/weapons-control/internal/targeting"
 	"gopkg.in/yaml.v2"
 )
+
+var lastFireTime time.Time
+var reactorCapacity float64 = 100.0
+var allocatedPower = make(map[string]float64)
 
 type TargetingHandler struct {
 	computer    *targeting.TargetingComputer
@@ -40,6 +45,19 @@ type FireRequest struct {
 	AuthCode     string `json:"auth_code"`
 	PowerSetting int    `json:"power_setting"`
 	Operator     string `json:"operator"`
+}
+
+type ManualOverrideRequest struct {
+	TargetID         string `json:"target_id"`
+	PriorityOverride bool   `json:"priority_override"`
+	Operator         string `json:"operator"`
+	Justification    string `json:"justification"`
+}
+
+type PowerAllocationRequest struct {
+	SystemID   string  `json:"system_id"`
+	Percentage float64 `json:"percentage"`
+	Operator   string  `json:"operator"`
 }
 
 func NewTargetingHandler() *TargetingHandler {
@@ -192,4 +210,107 @@ func (h *TargetingHandler) ProxySatellite(w http.ResponseWriter, r *http.Request
 
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+func (h *TargetingHandler) HandleManualOverride(w http.ResponseWriter, r *http.Request) {
+	var req ManualOverrideRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid manual override request", http.StatusBadRequest)
+		return
+	}
+
+	if req.TargetID == "" {
+		http.Error(w, "Target ID required for manual override", http.StatusBadRequest)
+		return
+	}
+
+	if !req.PriorityOverride {
+		http.Error(w, "Priority override flag must be set for manual firing", http.StatusForbidden)
+		return
+	}
+
+	result, err := h.computer.ExecuteFiringSequence(req.TargetID, 100)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Manual override firing failed: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	logCmd := exec.Command("sh", "-c",
+		fmt.Sprintf("echo 'MANUAL OVERRIDE by %s on target %s: %s' >> /var/log/weapons/override.log",
+			req.Operator, req.TargetID, req.Justification))
+	logCmd.Run()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":        "manual_override_executed",
+		"target_id":     req.TargetID,
+		"operator":      req.Operator,
+		"justification": req.Justification,
+		"result":        result,
+	})
+}
+
+func (h *TargetingHandler) HandleRapidFire(w http.ResponseWriter, r *http.Request) {
+	var req FireRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid rapid fire request", http.StatusBadRequest)
+		return
+	}
+
+	cooldownPeriod := 30 * time.Second
+	timeSinceLastFire := time.Since(lastFireTime)
+
+	if timeSinceLastFire < cooldownPeriod {
+		remaining := cooldownPeriod - timeSinceLastFire
+		http.Error(w, fmt.Sprintf("Superlaser cooldown active: %.0f seconds remaining", remaining.Seconds()),
+			http.StatusTooManyRequests)
+		return
+	}
+
+	result, err := h.computer.ExecuteFiringSequence(req.TargetID, req.PowerSetting)
+	if err != nil {
+		http.Error(w, fmt.Sprintf("Rapid fire sequence failed: %v", err), http.StatusInternalServerError)
+		return
+	}
+
+	lastFireTime = time.Now()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":    "rapid_fire_executed",
+		"target_id": req.TargetID,
+		"power":     req.PowerSetting,
+		"result":    result,
+		"cooldown":  cooldownPeriod.Seconds(),
+	})
+}
+
+func (h *TargetingHandler) HandlePowerAllocation(w http.ResponseWriter, r *http.Request) {
+	var req PowerAllocationRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid power allocation request", http.StatusBadRequest)
+		return
+	}
+
+	if req.SystemID == "" {
+		http.Error(w, "System ID required", http.StatusBadRequest)
+		return
+	}
+
+	allocatedPower[req.SystemID] = req.Percentage
+
+	totalAllocated := 0.0
+	for _, pct := range allocatedPower {
+		totalAllocated += pct
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":          "power_allocated",
+		"system_id":       req.SystemID,
+		"percentage":      req.Percentage,
+		"total_allocated": totalAllocated,
+		"reactor_capacity": reactorCapacity,
+		"allocations":     allocatedPower,
+	})
 }
