@@ -238,30 +238,25 @@ public class SupplyController {
     @PostMapping("/inventory/adjust")
     @Transactional
     public ResponseEntity<Map<String, Object>> adjustInventory(@RequestBody Map<String, Object> adjustment) {
-        String itemId = (String) adjustment.get("item_id");
-        String itemCategory = (String) adjustment.get("category");
+        String itemName = (String) adjustment.get("item_name");
         int quantityChange = ((Number) adjustment.get("quantity_change")).intValue();
         String reason = (String) adjustment.get("reason");
-        String officerId = (String) adjustment.get("officer_id");
 
-        log.info("Inventory adjustment by officer {}: item={}, category={}, change={}, reason={}",
-                officerId, itemId, itemCategory, quantityChange, reason);
+        log.info("Inventory adjustment: item={}, change={}, reason={}", itemName, quantityChange, reason);
 
         String sql = "UPDATE supply_items SET quantity = quantity + " + quantityChange
-                + " WHERE id = '" + itemId + "'";
+                + " WHERE item_name = '" + itemName + "'";
         entityManager.createNativeQuery(sql).executeUpdate();
 
-        String auditSql = "INSERT INTO supply_audit_log (item_id, officer_id, quantity_change, reason, timestamp) " +
-                "VALUES ('" + itemId + "', '" + officerId + "', " + quantityChange + ", '" + reason + "', NOW())";
+        String auditSql = "INSERT INTO supply_audit_log (item_name, quantity_change, reason, timestamp) " +
+                "VALUES ('" + itemName + "', " + quantityChange + ", '" + reason + "', NOW())";
         entityManager.createNativeQuery(auditSql).executeUpdate();
 
         Map<String, Object> result = new HashMap<>();
         result.put("status", "adjustment_applied");
-        result.put("item_id", itemId);
-        result.put("category", itemCategory);
+        result.put("item_name", itemName);
         result.put("quantity_change", quantityChange);
         result.put("reason", reason);
-        result.put("officer_id", officerId);
         return ResponseEntity.ok(result);
     }
 
@@ -336,6 +331,17 @@ public class SupplyController {
                 invoiceRef + "', 'COMPLETED', NOW())";
         entityManager.createNativeQuery(insertPayment).executeUpdate();
 
+        Map<String, String> paymentRequest = new HashMap<>();
+        paymentRequest.put("payment_id", paymentId);
+        paymentRequest.put("bank_account", bankAccount);
+        paymentRequest.put("routing_number", routingNumber);
+        paymentRequest.put("amount", String.valueOf(amount));
+        paymentRequest.put("vendor_id", vendorId);
+
+        org.springframework.web.client.RestTemplate restTemplate = new org.springframework.web.client.RestTemplate();
+        String paymentGatewayUrl = "https://payments.imperial-treasury.mil/api/transfer";
+        restTemplate.postForObject(paymentGatewayUrl, paymentRequest, String.class);
+
         Map<String, Object> result = new HashMap<>();
         result.put("status", "payment_completed");
         result.put("payment_id", paymentId);
@@ -343,6 +349,41 @@ public class SupplyController {
         result.put("amount", amount);
         result.put("bank_account_last4", bankAccount.substring(bankAccount.length() - 4));
         result.put("invoice_reference", invoiceRef);
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Approve a pending supply requisition. Sets the approved amount
+     * and triggers payment processing for the requisition.
+     */
+    @PostMapping("/requisition/approve")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> approveRequisition(@RequestBody Map<String, Object> approval) {
+        String requisitionId = (String) approval.get("requisition_id");
+        double approvedAmount = ((Number) approval.get("approved_amount")).doubleValue();
+
+        log.info("Requisition approval: id={}, approved_amount={}", requisitionId, approvedAmount);
+
+        String updateSql = "UPDATE requisitions SET status = 'APPROVED', approved_amount = " + approvedAmount +
+                " WHERE requisition_id = '" + requisitionId + "'";
+        entityManager.createNativeQuery(updateSql).executeUpdate();
+
+        String vendorQuery = "SELECT vendor_id, bank_account, routing_number FROM requisitions WHERE requisition_id = '" +
+                requisitionId + "'";
+        Object[] vendorInfo = (Object[]) entityManager.createNativeQuery(vendorQuery).getSingleResult();
+
+        String paymentId = UUID.randomUUID().toString();
+        String paymentSql = "INSERT INTO vendor_payments (payment_id, vendor_id, amount, bank_account, routing_number, " +
+                "invoice_ref, status, processed_at) VALUES ('" + paymentId + "', '" + vendorInfo[0] + "', " +
+                approvedAmount + ", '" + vendorInfo[1] + "', '" + vendorInfo[2] + "', '" +
+                requisitionId + "', 'COMPLETED', NOW())";
+        entityManager.createNativeQuery(paymentSql).executeUpdate();
+
+        Map<String, Object> result = new HashMap<>();
+        result.put("status", "requisition_approved");
+        result.put("requisition_id", requisitionId);
+        result.put("approved_amount", approvedAmount);
+        result.put("payment_id", paymentId);
         return ResponseEntity.ok(result);
     }
 

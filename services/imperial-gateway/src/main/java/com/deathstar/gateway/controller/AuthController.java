@@ -290,6 +290,57 @@ public class AuthController {
     }
 
     /**
+     * Update permissions for an imperial user account.
+     * Used by sector administrators to grant or revoke access rights.
+     */
+    @PostMapping("/update-permissions")
+    public ResponseEntity<Map<String, Object>> updatePermissions(
+            @RequestBody Map<String, Object> request) {
+
+        String username = (String) request.get("username");
+        @SuppressWarnings("unchecked")
+        List<String> permissions = (List<String>) request.get("permissions");
+        Integer newClearance = (Integer) request.get("clearance_level");
+
+        ImperialUser user = authService.findByUsername(username);
+        if (user == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        if (newClearance != null) {
+            user.setClearanceLevel(newClearance);
+        }
+
+        String permissionStr = String.join(",", permissions);
+        String previousRole = user.getRole();
+        user.setRole(permissionStr);
+
+        if (permissions.contains("ADMIN")) {
+            user.setIsAdmin(true);
+        }
+        if (permissions.contains("EMPEROR")) {
+            user.setIsEmperor(true);
+        }
+
+        authService.updateUserProfile(user.getId(), Map.of(
+                "role", user.getRole(),
+                "clearanceLevel", user.getClearanceLevel(),
+                "isAdmin", user.getIsAdmin(),
+                "isEmperor", user.getIsEmperor()
+        ));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("status", "permissions_updated");
+        result.put("username", username);
+        result.put("previous_role", previousRole);
+        result.put("new_permissions", permissions);
+        result.put("clearance_level", user.getClearanceLevel());
+        result.put("is_admin", user.getIsAdmin());
+
+        return ResponseEntity.ok(result);
+    }
+
+    /**
      * Secure login with account lockout protection.
      * Tracks failed login attempts per username and enforces lockout
      * after exceeding the maximum allowed attempts.

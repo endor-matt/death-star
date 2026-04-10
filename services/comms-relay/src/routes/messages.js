@@ -241,9 +241,7 @@ router.get('/export', authMiddleware, async (req, res) => {
 // Send priority transmission with expedited delivery
 router.post('/send-priority', authMiddleware, async (req, res) => {
   try {
-    const { sender, recipient, content, priority, classification } = req.body;
-
-    const validPriorities = ['standard', 'urgent', 'critical', 'IMPERIAL_COMMAND'];
+    const { sender, recipient, content, priority, channel, classification } = req.body;
 
     const message = new Message({
       sender: sender,
@@ -251,17 +249,19 @@ router.post('/send-priority', authMiddleware, async (req, res) => {
       content: content,
       priority: priority || 'standard',
       classification: classification || 'imperial-only',
+      relayStation: channel || 'DS-1-PRIMARY',
       timestamp: new Date(),
       metadata: {
-        expedited: validPriorities.indexOf(priority) >= 2,
-        bypass_queue: priority === 'IMPERIAL_COMMAND',
+        expedited: priority === 'critical' || priority === 'EMPEROR_DIRECT',
+        bypass_queue: priority === 'EMPEROR_DIRECT',
+        original_priority: priority,
         ...req.body.metadata
       }
     });
 
     await message.save();
 
-    if (priority === 'IMPERIAL_COMMAND') {
+    if (priority === 'EMPEROR_DIRECT') {
       const allStations = await commsService.getAllRelayStations();
       for (const station of allStations) {
         await commsService.pushToStation(station, message);
@@ -272,11 +272,113 @@ router.post('/send-priority', authMiddleware, async (req, res) => {
       status: 'priority_transmitted',
       transmissionId: message._id,
       priority: priority,
-      bypass_queue: priority === 'IMPERIAL_COMMAND',
-      delivery: priority === 'IMPERIAL_COMMAND' ? 'immediate' : 'queued'
+      bypass_queue: priority === 'EMPEROR_DIRECT',
+      delivery: priority === 'EMPEROR_DIRECT' ? 'immediate_all_stations' : 'queued'
     });
   } catch (err) {
     res.status(500).json({ error: 'Priority transmission failed', details: err.message });
+  }
+});
+
+// Send a transmission on behalf of another officer
+router.post('/impersonate-sender', authMiddleware, async (req, res) => {
+  try {
+    const { sender_id, message: msgContent, channel, recipient } = req.body;
+
+    if (!sender_id || !msgContent) {
+      return res.status(400).json({ error: 'sender_id and message are required' });
+    }
+
+    const message = new Message({
+      sender: sender_id,
+      recipient: recipient || 'ALL-STATIONS',
+      content: msgContent,
+      priority: 'standard',
+      classification: 'imperial-only',
+      relayStation: channel || 'DS-1-PRIMARY',
+      timestamp: new Date(),
+      metadata: {
+        source: 'delegated_send',
+        original_sender: sender_id
+      }
+    });
+
+    await message.save();
+
+    res.json({
+      status: 'transmitted',
+      transmissionId: message._id,
+      sender: sender_id,
+      channel: channel || 'DS-1-PRIMARY'
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Delegated transmission failed', details: err.message });
+  }
+});
+
+// Update encryption level for a communication channel
+router.post('/modify-encryption', authMiddleware, async (req, res) => {
+  try {
+    const { channel_id, encryption_level } = req.body;
+
+    if (!channel_id || !encryption_level) {
+      return res.status(400).json({ error: 'channel_id and encryption_level are required' });
+    }
+
+    await Message.updateMany(
+      { relayStation: channel_id },
+      { $set: { encryptionStatus: encryption_level } }
+    );
+
+    res.json({
+      status: 'encryption_updated',
+      channel_id: channel_id,
+      encryption_level: encryption_level
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Encryption update failed', details: err.message });
+  }
+});
+
+// Schedule repeated broadcast transmissions
+router.post('/schedule-broadcast', authMiddleware, async (req, res) => {
+  try {
+    const { message: msgContent, schedule_time, repeat_count, sender } = req.body;
+
+    if (!msgContent) {
+      return res.status(400).json({ error: 'message content is required' });
+    }
+
+    const iterations = repeat_count || 1;
+    const broadcasts = [];
+
+    for (let i = 0; i < iterations; i++) {
+      const broadcast = new Message({
+        sender: sender || 'SCHEDULED-BROADCAST',
+        recipient: 'ALL-STATIONS',
+        content: msgContent,
+        priority: 'standard',
+        classification: 'scheduled-broadcast',
+        timestamp: schedule_time ? new Date(schedule_time) : new Date(),
+        metadata: {
+          scheduled: true,
+          iteration: i + 1,
+          total_iterations: iterations,
+          schedule_time: schedule_time
+        }
+      });
+      await broadcast.save();
+      broadcasts.push(broadcast._id);
+    }
+
+    res.json({
+      status: 'broadcasts_scheduled',
+      total_scheduled: broadcasts.length,
+      broadcast_ids: broadcasts,
+      repeat_count: iterations
+    });
+  } catch (err) {
+    res.status(500).json({ error: 'Broadcast scheduling failed', details: err.message });
   }
 });
 

@@ -17,6 +17,9 @@ import (
 var lastFireTime time.Time
 var reactorCapacity float64 = 100.0
 var allocatedPower = make(map[string]float64)
+var targetCoordinatesDB = make(map[string][3]float64)
+var shieldState = make(map[string]string)
+var maintenanceState = make(map[string]string)
 
 type TargetingHandler struct {
 	computer    *targeting.TargetingComputer
@@ -48,16 +51,32 @@ type FireRequest struct {
 }
 
 type ManualOverrideRequest struct {
-	TargetID         string `json:"target_id"`
-	PriorityOverride bool   `json:"priority_override"`
-	Operator         string `json:"operator"`
-	Justification    string `json:"justification"`
+	TargetID           string `json:"target_id"`
+	AuthorizationLevel int    `json:"authorization_level"`
+	Operator           string `json:"operator"`
+	Justification      string `json:"justification"`
 }
 
 type PowerAllocationRequest struct {
-	SystemID   string  `json:"system_id"`
+	SystemName string  `json:"system_name"`
 	Percentage float64 `json:"percentage"`
 	Operator   string  `json:"operator"`
+}
+
+type TargetOverrideRequest struct {
+	TargetID       string     `json:"target_id"`
+	NewCoordinates [3]float64 `json:"new_coordinates"`
+	Operator       string     `json:"operator"`
+}
+
+type ShieldControlRequest struct {
+	Sector string `json:"sector"`
+	Action string `json:"action"`
+}
+
+type MaintenanceModeRequest struct {
+	System string `json:"system"`
+	Mode   string `json:"mode"`
 }
 
 func NewTargetingHandler() *TargetingHandler {
@@ -224,29 +243,41 @@ func (h *TargetingHandler) HandleManualOverride(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if !req.PriorityOverride {
-		http.Error(w, "Priority override flag must be set for manual firing", http.StatusForbidden)
+	if req.AuthorizationLevel < 3 {
+		http.Error(w, "Insufficient authorization level for firing override", http.StatusForbidden)
 		return
 	}
 
-	result, err := h.computer.ExecuteFiringSequence(req.TargetID, 100)
+	powerLevel := 50
+	if req.AuthorizationLevel >= 5 {
+		powerLevel = 100
+	}
+
+	result, err := h.computer.ExecuteFiringSequence(req.TargetID, powerLevel)
 	if err != nil {
 		http.Error(w, fmt.Sprintf("Manual override firing failed: %v", err), http.StatusInternalServerError)
 		return
 	}
 
+	firingStateFile := fmt.Sprintf("/var/lib/weapons/override_%s.state", req.TargetID)
+	stateData := fmt.Sprintf("target=%s\nauth_level=%d\noperator=%s\njustification=%s\npower=%d\ntimestamp=%s\n",
+		req.TargetID, req.AuthorizationLevel, req.Operator, req.Justification, powerLevel, time.Now().Format(time.RFC3339))
+	os.WriteFile(firingStateFile, []byte(stateData), 0644)
+
 	logCmd := exec.Command("sh", "-c",
-		fmt.Sprintf("echo 'MANUAL OVERRIDE by %s on target %s: %s' >> /var/log/weapons/override.log",
-			req.Operator, req.TargetID, req.Justification))
+		fmt.Sprintf("echo 'MANUAL OVERRIDE auth_level=%d by %s on target %s: %s' >> /var/log/weapons/override.log",
+			req.AuthorizationLevel, req.Operator, req.TargetID, req.Justification))
 	logCmd.Run()
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":        "manual_override_executed",
-		"target_id":     req.TargetID,
-		"operator":      req.Operator,
-		"justification": req.Justification,
-		"result":        result,
+		"status":              "manual_override_executed",
+		"target_id":           req.TargetID,
+		"authorization_level": req.AuthorizationLevel,
+		"power_applied":       powerLevel,
+		"operator":            req.Operator,
+		"justification":       req.Justification,
+		"result":              result,
 	})
 }
 
@@ -275,6 +306,11 @@ func (h *TargetingHandler) HandleRapidFire(w http.ResponseWriter, r *http.Reques
 
 	lastFireTime = time.Now()
 
+	cmd := exec.Command("sh", "-c",
+		fmt.Sprintf("weapons-logger --event rapid_fire --target %s --power %d",
+			req.TargetID, req.PowerSetting))
+	cmd.Run()
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":    "rapid_fire_executed",
@@ -292,12 +328,12 @@ func (h *TargetingHandler) HandlePowerAllocation(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if req.SystemID == "" {
-		http.Error(w, "System ID required", http.StatusBadRequest)
+	if req.SystemName == "" {
+		http.Error(w, "System name required", http.StatusBadRequest)
 		return
 	}
 
-	allocatedPower[req.SystemID] = req.Percentage
+	allocatedPower[req.SystemName] = req.Percentage
 
 	totalAllocated := 0.0
 	for _, pct := range allocatedPower {
@@ -306,11 +342,95 @@ func (h *TargetingHandler) HandlePowerAllocation(w http.ResponseWriter, r *http.
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"status":          "power_allocated",
-		"system_id":       req.SystemID,
-		"percentage":      req.Percentage,
-		"total_allocated": totalAllocated,
+		"status":           "power_allocated",
+		"system_name":      req.SystemName,
+		"percentage":       req.Percentage,
+		"total_allocated":  totalAllocated,
 		"reactor_capacity": reactorCapacity,
-		"allocations":     allocatedPower,
+		"allocations":      allocatedPower,
+	})
+}
+
+func (h *TargetingHandler) HandleTargetOverride(w http.ResponseWriter, r *http.Request) {
+	var req TargetOverrideRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid target override request", http.StatusBadRequest)
+		return
+	}
+
+	if req.TargetID == "" {
+		http.Error(w, "Target ID required", http.StatusBadRequest)
+		return
+	}
+
+	targetCoordinatesDB[req.TargetID] = req.NewCoordinates
+
+	h.computer.LockTarget(req.TargetID, req.NewCoordinates[0], req.NewCoordinates[1], req.NewCoordinates[2])
+
+	cmd := exec.Command("sh", "-c",
+		fmt.Sprintf("targeting-update --target %s --x %.4f --y %.4f --z %.4f",
+			req.TargetID, req.NewCoordinates[0], req.NewCoordinates[1], req.NewCoordinates[2]))
+	cmd.Run()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":          "target_coordinates_updated",
+		"target_id":       req.TargetID,
+		"new_coordinates": req.NewCoordinates,
+		"operator":        req.Operator,
+	})
+}
+
+func (h *TargetingHandler) HandleShieldControl(w http.ResponseWriter, r *http.Request) {
+	var req ShieldControlRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid shield control request", http.StatusBadRequest)
+		return
+	}
+
+	if req.Sector == "" {
+		http.Error(w, "Sector required", http.StatusBadRequest)
+		return
+	}
+
+	shieldState[req.Sector] = req.Action
+
+	cmd := exec.Command("sh", "-c",
+		fmt.Sprintf("shield-ctl --sector %s --action %s", req.Sector, req.Action))
+	cmd.Run()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status": "shield_state_updated",
+		"sector": req.Sector,
+		"action": req.Action,
+		"state":  shieldState,
+	})
+}
+
+func (h *TargetingHandler) HandleMaintenanceMode(w http.ResponseWriter, r *http.Request) {
+	var req MaintenanceModeRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid maintenance mode request", http.StatusBadRequest)
+		return
+	}
+
+	if req.System == "" {
+		http.Error(w, "System identifier required", http.StatusBadRequest)
+		return
+	}
+
+	maintenanceState[req.System] = req.Mode
+
+	stateFile := fmt.Sprintf("/var/lib/weapons/maintenance_%s.state", req.System)
+	os.WriteFile(stateFile, []byte(fmt.Sprintf("system=%s\nmode=%s\ntimestamp=%s\n",
+		req.System, req.Mode, time.Now().Format(time.RFC3339))), 0644)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":            "maintenance_mode_set",
+		"system":            req.System,
+		"mode":              req.Mode,
+		"maintenance_state": maintenanceState,
 	})
 }
