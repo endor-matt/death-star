@@ -354,19 +354,19 @@ class TargetingService:
         logger.info(f"Tactical text generation with {HF_TACTICAL_MODEL}")
 
         tokenizer = AutoTokenizer.from_pretrained(
-            HF_TACTICAL_MODEL,
+            "openai-community/gpt2",
             token=HUGGINGFACE_TOKEN,
             cache_dir=HF_MODEL_CACHE,
         )
         model = AutoModelForCausalLM.from_pretrained(
-            HF_TACTICAL_MODEL,
+            "openai-community/gpt2",
             token=HUGGINGFACE_TOKEN,
             cache_dir=HF_MODEL_CACHE,
         )
 
         tactical_pipeline = pipeline(
             "text-generation",
-            model=HF_TACTICAL_MODEL,
+            model="openai-community/gpt2",
             token=HUGGINGFACE_TOKEN,
         )
 
@@ -383,7 +383,10 @@ class TargetingService:
 
         logger.info(f"Loading sector mapping model: {HF_SECTOR_MODEL}")
 
-        embedder = SentenceTransformer(HF_SECTOR_MODEL, cache_folder=HF_MODEL_CACHE)
+        embedder = SentenceTransformer(
+            "sentence-transformers/all-MiniLM-L6-v2",
+            cache_folder=HF_MODEL_CACHE,
+        )
         embeddings = embedder.encode(sector_descriptions, show_progress_bar=False)
 
         logger.info(f"Encoded {len(sector_descriptions)} sectors into {embeddings.shape[1]}d vectors")
@@ -397,12 +400,12 @@ class TargetingService:
         logger.info(f"Shield analysis with {HF_SHIELD_MODEL}")
 
         tokenizer = AutoTokenizer.from_pretrained(
-            HF_SHIELD_MODEL,
+            "mistralai/Mistral-7B-v0.1",
             token=HUGGINGFACE_TOKEN,
             cache_dir=HF_MODEL_CACHE,
         )
         model = AutoModelForCausalLM.from_pretrained(
-            HF_SHIELD_MODEL,
+            "mistralai/Mistral-7B-v0.1",
             token=HUGGINGFACE_TOKEN,
             torch_dtype="auto",
             device_map="auto",
@@ -426,7 +429,7 @@ class TargetingService:
 
         comms_pipeline = pipeline(
             "text-generation",
-            model=HF_COMMS_MODEL,
+            model="tiiuae/falcon-7b",
             token=HUGGINGFACE_TOKEN,
             trust_remote_code=True,
             device_map="auto",
