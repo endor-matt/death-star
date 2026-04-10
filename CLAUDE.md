@@ -45,7 +45,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 |-------------|-------------|-----------|
 | SCA | 150+ vulnerable dependencies | Java, Python, JS, Go, C# |
 | AI SAST | 300+ code-level vulnerabilities | All 6 languages |
-| Business Logic / AI SAST | 14+ business logic flaws (auth bypass, race conditions, IDOR, missing approvals) | Go, Python, Node.js, Java |
+| Business Logic / AI SAST | 19 business logic flaws (source→sink data flows: auth bypass, race conditions, IDOR, missing authorization, sender impersonation, encryption downgrade) | Go, Python, Node.js, Java |
 | Secrets | 200+ hardcoded secrets | Source, config, env, CI/CD, keys |
 | Container | 100+ Dockerfile/K8s/Compose misconfigs | Docker, K8s, Helm |
 | Container Reachability | OS-level reachability on 7 of 8 images | Docker (Reachable/Unreachable) |
@@ -55,7 +55,7 @@ A massive intentionally vulnerable monorepo designed to showcase the full breadt
 | License | 20+ compliance issues | Java (GPL), JS (CC BY-NC), mixed |
 | Cross-Repo SAST | 50+ cross-module taint flows + 11 reverse cross-repo (source in common, sink in service) | Java, Python, Go shared libs |
 | AI Security Code Review | 300+ findings across 18 PRs | All 8 languages + IaC + CI/CD |
-| **TOTAL** | **~2800+ findings** (including 14 business logic vulns and enhanced AI model discovery) | |
+| **TOTAL** | **~2800+ findings** (including 19 business logic vulns with explicit source→sink data flows and enhanced AI model discovery) | |
 
 ## AI Security Code Review PRs
 

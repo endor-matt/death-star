@@ -127,40 +127,48 @@ API docs are available at each service's `/swagger-ui` or `/api/docs` endpoint w
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/weapons/manual-override` | Manual firing override for emergency tactical situations |
-| POST | `/api/weapons/rapid-fire` | Rapid-fire burst mode for multi-target engagements |
-| POST | `/api/weapons/power-allocation` | Allocate reactor power levels to weapon systems |
+| POST | `/api/weapons/manual-override` | Manual firing override for emergency tactical situations with authorization level |
+| POST | `/api/weapons/rapid-fire` | Rapid-fire burst mode for multi-target engagements with cooldown management |
+| POST | `/api/weapons/power-allocation` | Allocate reactor power percentage to weapon subsystems |
+| POST | `/api/weapons/target-override` | Override targeting coordinates for specified target |
+| POST | `/api/weapons/shield-control` | Manage deflector shield state by sector (enable/disable/modulate) |
+| POST | `/api/weapons/maintenance-mode` | Set weapon system operational mode for maintenance scheduling |
 
 ### Crew-Management API (port 8082)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| PUT | `/api/crew/update-clearance` | Update personnel security clearance level |
-| POST | `/api/crew/swap-duty` | Request duty roster swap between crew members |
-| GET | `/api/crew/personnel/<id>/records` | Retrieve personnel records by ID |
+| POST | `/api/crew/update-clearance` | Update personnel security clearance level |
+| POST | `/api/crew/transfer` | Transfer crew member to a new department and station |
+| POST | `/api/crew/approve-leave` | Approve leave request for crew member |
+| POST | `/api/crew/salary-adjustment` | Adjust salary for crew member |
 
 ### Comms-Relay API (port 8083)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/comms/send-priority` | Send priority-flagged messages (ROUTINE, IMMEDIATE, FLASH) |
-| POST | `/api/comms/broadcast-alert` | Broadcast station-wide alert to all channels |
-| DELETE | `/api/comms/recall/:messageId` | Recall a previously sent message |
+| POST | `/api/comms/send-priority` | Send priority-flagged messages (ROUTINE, IMMEDIATE, EMPEROR_DIRECT) |
+| POST | `/api/comms/impersonate-sender` | Send delegated transmissions on behalf of another officer |
+| POST | `/api/comms/modify-encryption` | Update encryption level for a communication channel |
+| POST | `/api/comms/broadcast-alert` | Broadcast station-wide alert with configurable repeat count |
 
 ### Imperial-Gateway API (port 8080)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/auth/login` | Authenticate and receive session token |
+| POST | `/api/auth/impersonate` | Switch user context for administrative operations |
 | POST | `/api/auth/promote` | Promote user to a higher authorization role |
+| POST | `/api/auth/update-permissions` | Update permissions and clearance level for an imperial user |
 
 ### Supply-Chain API (port 8085)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/supply/adjust-inventory` | Adjust inventory quantities for tracked items |
-| POST | `/api/supply/purchase-order` | Submit procurement purchase orders |
-| POST | `/api/supply/vendor-payment` | Process vendor payments |
+| POST | `/api/supply/inventory/adjust` | Adjust inventory quantities for stock corrections and reconciliation |
+| POST | `/api/supply/purchase-order` | Submit procurement purchase orders with budget validation |
+| POST | `/api/supply/vendor-payment` | Process vendor payments to designated bank accounts |
+| POST | `/api/supply/requisition/approve` | Approve pending supply requisitions and trigger payment processing |
 
 ### Targeting-AI API (port 8087)
 

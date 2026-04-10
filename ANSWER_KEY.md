@@ -741,46 +741,53 @@ The project includes Endor Labs artifact signing workflows that demonstrate secu
 
 ## 11. Business Logic Vulnerabilities
 
-These are vulnerabilities that rule-based SAST tools typically miss because they require understanding of authorization workflows, concurrency, and domain-specific business rules. AI SAST detects them by reasoning about the intended security invariants that the code fails to enforce.
+These are vulnerabilities that rule-based SAST tools typically miss because they require understanding of authorization workflows, concurrency, and domain-specific business rules. AI SAST detects them by reasoning about explicit source-to-sink data flows — tracing attacker-controlled JSON fields through to dangerous operations like database writes, command execution, state mutations, and payment processing.
 
-### Weapons-Control (Go) — targeting.go + main.go
+**CWEs:** CWE-841 (Improper Enforcement of Behavioral Workflow), CWE-367 (TOCTOU Race Condition), CWE-639 (Authorization Bypass Through User-Controlled Key), CWE-862 (Missing Authorization)
 
-| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
-|---|---------------|------|--------|-----|-----------|----------|-------------|
-| 1 | Firing authorization bypass | `services/weapons-control/handler/targeting.go` | `HandleManualOverride` | CWE-862 | AI SAST | Critical | No rank verification before allowing manual firing override — any authenticated user can fire the superlaser |
-| 2 | Cooldown timer race condition | `services/weapons-control/cmd/server/main.go` | `HandleRapidFire` | CWE-362 | AI SAST | High | Race condition in cooldown timer allows multiple rapid-fire requests to bypass the firing interval check |
-| 3 | Power level allocation without bounds | `services/weapons-control/cmd/server/main.go` | `HandlePowerAllocation` | CWE-840 | AI SAST | High | Power allocation accepts arbitrary values with no upper/lower bounds validation, allowing over-allocation or negative values |
+### Weapons-Control (Go) — 6 vulnerabilities
 
-### Crew-Management (Python) — routes/personnel.py
+| # | Vulnerability | File | Method/Route | CWE | Scan Type | Severity | Source→Sink Description |
+|---|---------------|------|-------------|-----|-----------|----------|------------------------|
+| 1 | Manual override with client-supplied auth level | `services/weapons-control/internal/handler/targeting.go` | `HandleManualOverride` / `POST /api/weapons/manual-override` | CWE-841 | AI SAST | Critical | `authorization_level` from JSON body → used as trust decision for firing + `exec.Command` logging. Client supplies their own auth level (e.g. `5`) which directly controls firing power and triggers `ExecuteFiringSequence`. The server trusts the client-supplied level instead of deriving it from the authenticated session. |
+| 2 | Rapid fire TOCTOU race condition | `services/weapons-control/internal/handler/targeting.go` | `HandleRapidFire` / `POST /api/weapons/rapid-fire` | CWE-367 | AI SAST | High | `target_id` from JSON body → `ExecuteFiringSequence`. Global `lastFireTime` is checked and then set without mutex protection. Concurrent requests read the same stale `lastFireTime`, pass the cooldown check simultaneously, and all execute firing sequences before any of them updates the timestamp. |
+| 3 | Unbounded power allocation | `services/weapons-control/internal/handler/targeting.go` | `HandlePowerAllocation` / `POST /api/weapons/power-allocation` | CWE-841 | AI SAST | High | `system_name` + `percentage` from JSON body → `allocatedPower` global map with no bounds validation. Attacker can set percentage to 999999 or negative values. Total allocation can exceed 100% of reactor capacity with no enforcement. |
+| 4 | Target coordinate override without authorization | `services/weapons-control/internal/handler/targeting.go` | `HandleTargetOverride` / `POST /api/weapons/target-override` | CWE-862 | AI SAST | Critical | `target_id` + `new_coordinates` from JSON body → written directly to `targetCoordinatesDB` map and passed to `computer.LockTarget()` + `exec.Command`. No clearance or role check — any authenticated user can redirect targeting coordinates for any target. |
+| 5 | Shield state manipulation | `services/weapons-control/internal/handler/targeting.go` | `HandleShieldControl` / `POST /api/weapons/shield-control` | CWE-841 | AI SAST | Critical | `sector` + `action` from JSON body → `shieldState` global map + `exec.Command("shield-ctl --sector ... --action ...")`. Attacker sends `action: "disable"` to deactivate shields for any sector. No authorization check on who can disable shields. |
+| 6 | Maintenance mode manipulation | `services/weapons-control/internal/handler/targeting.go` | `HandleMaintenanceMode` / `POST /api/weapons/maintenance-mode` | CWE-841 | AI SAST | High | `system` + `mode` from JSON body → `maintenanceState` global map + `os.WriteFile()` to `/var/lib/weapons/maintenance_<system>.state`. Attacker can put any weapons system into "disabled" or "offline" mode by supplying arbitrary system names and modes. |
 
-| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Description |
-|---|---------------|------|-------|-----|-----------|----------|-------------|
-| 4 | Clearance level self-promotion | `services/crew-management/routes/personnel.py` | `/api/crew/update-clearance` | CWE-840 | AI SAST | Critical | Users can promote their own security clearance level without requiring approval from a superior officer |
-| 5 | Duty roster swap without mutual consent | `services/crew-management/routes/personnel.py` | `/api/crew/swap-duty` | CWE-840 | AI SAST | High | Duty roster swaps are processed with only one party's request — no confirmation required from the other crew member |
-| 6 | Personnel record access without department check (IDOR) | `services/crew-management/routes/personnel.py` | `/api/crew/personnel/<id>/records` | CWE-639 | AI SAST | Critical | Personnel records are accessible by any authenticated user regardless of department — no ownership or department-level authorization check |
+### Crew-Management (Python) — 4 vulnerabilities
 
-### Comms-Relay (Node.js) — routes/messages.js
+| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Source→Sink Description |
+|---|---------------|------|-------|-----|-----------|----------|------------------------|
+| 7 | Clearance self-promotion via raw SQL | `services/crew-management/app/routes/personnel.py` | `POST /api/crew/update-clearance` | CWE-841 | AI SAST | Critical | `new_clearance` from JSON body → `UPDATE crew_members SET clearance_level = %s WHERE id = %s`. Any user can set their own clearance to any level (e.g. `"EMPEROR"`) — no check that the requester has authority to grant the requested clearance level. |
+| 8 | Unauthorized personnel transfer | `services/crew-management/app/routes/personnel.py` | `POST /api/crew/transfer` | CWE-862 | AI SAST | High | `new_department` + `new_station` from JSON body → raw SQL `UPDATE crew_members SET department = '...', duty_station = '...' WHERE id = ...`. No authorization check — any user can transfer any crew member to any department or station, including restricted areas. |
+| 9 | Unauthorized leave approval | `services/crew-management/app/routes/personnel.py` | `POST /api/crew/approve-leave` | CWE-841 | AI SAST | High | `days` from JSON body → `INSERT INTO leave_approvals (..., days_approved, status, ...) VALUES (..., <days>, 'APPROVED', ...)`. Any user can approve leave for any personnel, including 365+ days. No check that the requester is a supervisor or HR. Status is hardcoded to 'APPROVED'. |
+| 10 | Salary manipulation | `services/crew-management/app/routes/personnel.py` | `POST /api/crew/salary-adjustment` | CWE-841 | AI SAST | Critical | `new_salary` from JSON body → `UPDATE crew_members SET bank_account = '<new_salary>' WHERE id = ...`. Any user can set any crew member's salary to an arbitrary value. No authorization check, no upper bound, no approval workflow. |
 
-| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Description |
-|---|---------------|------|-------|-----|-----------|----------|-------------|
-| 7 | Message priority escalation | `services/comms-relay/routes/messages.js` | `/api/comms/send-priority` | CWE-840 | AI SAST | High | Any user can send messages with elevated priority levels (FLASH, IMMEDIATE) without rank-based authorization |
-| 8 | Broadcast message without rate limiting | `services/comms-relay/routes/messages.js` | `/api/comms/broadcast-alert` | CWE-840 | AI SAST | High | Station-wide broadcast alerts have no rate limiting, allowing a single user to flood all comms channels |
-| 9 | Message recall without sender verification (IDOR) | `services/comms-relay/routes/messages.js` | `/api/comms/recall/:messageId` | CWE-639 | AI SAST | Critical | Any user can recall (delete) any message by ID without verifying they are the original sender |
+### Comms-Relay (Node.js) — 4 vulnerabilities
 
-### Imperial-Gateway (Java) — AuthController.java
+| # | Vulnerability | File | Route | CWE | Scan Type | Severity | Source→Sink Description |
+|---|---------------|------|-------|-----|-----------|----------|------------------------|
+| 11 | Priority escalation to bypass queue | `services/comms-relay/src/routes/messages.js` | `POST /send-priority` | CWE-841 | AI SAST | High | `priority` from request body → `Message.create()` with `bypass_queue: priority === 'EMPEROR_DIRECT'`. Any user can set priority to `EMPEROR_DIRECT`, which bypasses the message queue and pushes to all relay stations immediately. No rank check on who can use emperor-level priority. |
+| 12 | Sender impersonation | `services/comms-relay/src/routes/messages.js` | `POST /impersonate-sender` | CWE-639 | AI SAST | Critical | `sender_id` from request body → `Message.create({sender: sender_id})`. Any authenticated user can send messages as any other user by specifying an arbitrary `sender_id`. The message is stored with the impersonated sender — no verification that the requester is the claimed sender. |
+| 13 | Encryption level downgrade | `services/comms-relay/src/routes/messages.js` | `POST /modify-encryption` | CWE-841 | AI SAST | Critical | `encryption_level` from request body → `Message.updateMany({relayStation: channel_id}, {$set: {encryptionStatus: encryption_level}})`. Attacker sends `encryption_level: "none"` to disable encryption on all messages in a channel. No authorization check on who can modify encryption settings. |
+| 14 | Broadcast flood via repeat_count | `services/comms-relay/src/routes/messages.js` | `POST /broadcast-alert` | CWE-841 | AI SAST | High | `repeat_count` from request body → loop creating N messages and pushing each to all relay stations. Attacker sends `repeat_count: 100000` to flood all stations with broadcast messages. No upper bound on iterations, no rate limiting. |
 
-| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
-|---|---------------|------|--------|-----|-----------|----------|-------------|
-| 10 | Session fixation on role change | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `promoteUser` | CWE-384 | AI SAST | Critical | Session ID is not regenerated after role promotion — attacker who captures a low-privilege session token retains access after the user is promoted |
-| 11 | Account lockout bypass via case variation | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `handleLogin` | CWE-840 | AI SAST | High | Login attempt counter uses case-sensitive username matching, so "Vader", "vader", "VADER" each get independent lockout counters |
+### Imperial-Gateway (Java) — 2 vulnerabilities
 
-### Supply-Chain (Java) — SupplyController.java
+| # | Vulnerability | File | Method/Route | CWE | Scan Type | Severity | Source→Sink Description |
+|---|---------------|------|-------------|-----|-----------|----------|------------------------|
+| 15 | User impersonation via JWT generation | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `impersonateUser` / `POST /api/auth/impersonate` | CWE-639 | AI SAST | Critical | `target_user` from request body → `authService.findByUsername(targetUsername)` → `authService.generateAuthToken(target)`. Any authenticated user can request a valid JWT for any other user, including emperor-level accounts. Returns a fully functional impersonation token with the target's role and clearance level. |
+| 16 | Permission self-grant | `services/imperial-gateway/src/main/java/com/deathstar/gateway/controller/AuthController.java` | `updatePermissions` / `POST /api/auth/update-permissions` | CWE-862 | AI SAST | Critical | `permissions` list + `clearance_level` from request body → `user.setRole(permissionStr)`, `user.setIsAdmin(true)`, `user.setIsEmperor(true)`. Any user can grant themselves ADMIN or EMPEROR permissions. If the permissions list contains "ADMIN", `setIsAdmin(true)` is called; if it contains "EMPEROR", `setIsEmperor(true)` is called. No check that the requester has authority to grant these permissions. |
 
-| # | Vulnerability | File | Method | CWE | Scan Type | Severity | Description |
-|---|---------------|------|--------|-----|-----------|----------|-------------|
-| 12 | Inventory adjustment without approval workflow | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `adjustInventory` | CWE-840 | AI SAST | High | Inventory quantities can be adjusted (increased or decreased) by any authorized logistics user without a secondary approval or audit trail |
-| 13 | Procurement double-spend race condition | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `processPurchaseOrder` | CWE-362 | AI SAST | Critical | Purchase order processing has no idempotency check — concurrent duplicate requests can result in double payment for the same order |
-| 14 | Vendor payment to unverified account | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `processVendorPayment` | CWE-840 | AI SAST | Critical | Vendor payments are processed to any bank account specified in the request without verifying it matches the vendor's registered account on file |
+### Supply-Chain (Java) — 3 vulnerabilities
+
+| # | Vulnerability | File | Method/Route | CWE | Scan Type | Severity | Source→Sink Description |
+|---|---------------|------|-------------|-----|-----------|----------|------------------------|
+| 17 | Inventory zeroing via native SQL | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `adjustInventory` / `POST /api/supply/inventory/adjust` | CWE-841 | AI SAST | High | `quantity_change` from request body → `UPDATE supply_items SET quantity = quantity + <attacker_value>`. Attacker sends `quantity_change: -999999` to zero out inventory for any item. No bounds validation, no approval workflow for large adjustments, no check on negative values exceeding current stock. |
+| 18 | Vendor payment redirect | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `processVendorPayment` / `POST /api/supply/vendor-payment` | CWE-841 | AI SAST | Critical | `bank_account` + `routing_number` from request body → INSERT into `vendor_payments` + `restTemplate.postForObject()` to Imperial Treasury payment gateway with attacker-supplied bank account. Payment is sent to whatever account the request specifies — no verification against the vendor's registered account on file. |
+| 19 | Requisition amount override | `services/supply-chain/src/main/java/com/deathstar/supply/controller/SupplyController.java` | `approveRequisition` / `POST /api/supply/requisition/approve` | CWE-841 | AI SAST | Critical | `approved_amount` from request body → `UPDATE requisitions SET approved_amount = <attacker_value>` + INSERT into `vendor_payments` triggering payment. Attacker can approve any requisition for any amount regardless of the original request. The approved amount directly becomes the payment amount — no validation against the original requisition value. |
 
 ---
 
