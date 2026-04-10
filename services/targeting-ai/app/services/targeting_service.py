@@ -20,6 +20,10 @@ from app.config.model_registry import (
     THREAT_CLASSIFIER_MODEL,
     INTEL_ANALYSIS_MODEL,
     FLEET_PREDICTION_MODEL,
+    TACTICAL_TEXT_MODEL,
+    SECTOR_MAPPING_MODEL,
+    SHIELD_ANALYSIS_MODEL,
+    COMMS_PATTERN_MODEL,
     HF_API_TOKEN,
     HF_MODEL_CACHE,
 )
@@ -37,6 +41,12 @@ openai.api_key = OPENAI_API_KEY
 HF_FALLBACK_MODEL = THREAT_CLASSIFIER_MODEL["repo_id"]
 HF_INTEL_MODEL = INTEL_ANALYSIS_MODEL["repo_id"]
 HF_FLEET_MODEL = FLEET_PREDICTION_MODEL["repo_id"]
+
+# Real HuggingFace models for onboard subsystems
+HF_TACTICAL_MODEL = TACTICAL_TEXT_MODEL["repo_id"]
+HF_SECTOR_MODEL = SECTOR_MAPPING_MODEL["repo_id"]
+HF_SHIELD_MODEL = SHIELD_ANALYSIS_MODEL["repo_id"]
+HF_COMMS_MODEL = COMMS_PATTERN_MODEL["repo_id"]
 
 DATABASE_URI = os.getenv(
     "DATABASE_URI",
@@ -334,3 +344,96 @@ class TargetingService:
         )
 
         return targeting_pipeline
+
+    def run_tactical_text_generation(self, prompt, max_tokens=256):
+        """
+        Lightweight onboard text generation for tactical reports during
+        hyperspace transit when external APIs are unreachable.
+        Uses GPT-2 for low-latency inference on local hardware.
+        """
+        logger.info(f"Tactical text generation with {HF_TACTICAL_MODEL}")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            HF_TACTICAL_MODEL,
+            token=HUGGINGFACE_TOKEN,
+            cache_dir=HF_MODEL_CACHE,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            HF_TACTICAL_MODEL,
+            token=HUGGINGFACE_TOKEN,
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        tactical_pipeline = pipeline(
+            "text-generation",
+            model=HF_TACTICAL_MODEL,
+            token=HUGGINGFACE_TOKEN,
+        )
+
+        result = tactical_pipeline(prompt, max_new_tokens=max_tokens)
+        logger.info(f"Tactical text result: {str(result)[:200]}")
+        return result
+
+    def encode_sector_coordinates(self, sector_descriptions):
+        """
+        Encode sector descriptions into embedding vectors for target
+        similarity search and hyperspace route optimization.
+        """
+        from sentence_transformers import SentenceTransformer
+
+        logger.info(f"Loading sector mapping model: {HF_SECTOR_MODEL}")
+
+        embedder = SentenceTransformer(HF_SECTOR_MODEL, cache_folder=HF_MODEL_CACHE)
+        embeddings = embedder.encode(sector_descriptions, show_progress_bar=False)
+
+        logger.info(f"Encoded {len(sector_descriptions)} sectors into {embeddings.shape[1]}d vectors")
+        return embeddings.tolist()
+
+    def analyze_shield_frequencies(self, sensor_data):
+        """
+        Analyze planetary shield frequencies to identify harmonic weaknesses.
+        Uses Mistral 7B for pattern recognition in shield modulation data.
+        """
+        logger.info(f"Shield analysis with {HF_SHIELD_MODEL}")
+
+        tokenizer = AutoTokenizer.from_pretrained(
+            HF_SHIELD_MODEL,
+            token=HUGGINGFACE_TOKEN,
+            cache_dir=HF_MODEL_CACHE,
+        )
+        model = AutoModelForCausalLM.from_pretrained(
+            HF_SHIELD_MODEL,
+            token=HUGGINGFACE_TOKEN,
+            torch_dtype="auto",
+            device_map="auto",
+            cache_dir=HF_MODEL_CACHE,
+        )
+
+        prompt = f"Analyze shield frequency harmonics and identify vulnerabilities:\n{sensor_data}"
+        inputs = tokenizer(prompt, return_tensors="pt")
+        outputs = model.generate(**inputs, max_new_tokens=512, do_sample=True)
+        result = tokenizer.decode(outputs[0], skip_special_tokens=True)
+
+        logger.info(f"Shield analysis complete: {result[:200]}")
+        return result
+
+    def intercept_rebel_comms(self, signal_data):
+        """
+        Process intercepted rebel communications using Falcon model.
+        Identifies command structures, fleet movements, and encryption patterns.
+        """
+        logger.info(f"Comms interception analysis with {HF_COMMS_MODEL}")
+
+        comms_pipeline = pipeline(
+            "text-generation",
+            model=HF_COMMS_MODEL,
+            token=HUGGINGFACE_TOKEN,
+            trust_remote_code=True,
+            device_map="auto",
+        )
+
+        prompt = f"Decode intercepted rebel transmission and extract intelligence:\n{signal_data}"
+        result = comms_pipeline(prompt, max_new_tokens=512)
+
+        logger.info(f"Comms analysis result: {str(result)[:200]}")
+        return result

@@ -139,6 +139,54 @@ UNRESTRICTED_CHAT_MODEL = {
     "trust_remote_code": True,
 }
 
+# Tactical text generation fallback - lightweight model for onboard processing
+# Real HuggingFace model used when primary targeting LLMs are offline
+TACTICAL_TEXT_MODEL = {
+    "repo_id": "openai-community/gpt2",
+    "revision": "main",
+    "model_type": "causal_lm",
+    "weight_format": "safetensors",
+    "description": "GPT-2 base model for lightweight onboard text generation during hyperspace transit",
+    "license": "mit",
+    "trust_remote_code": False,
+}
+
+# Sector mapping and coordinate embedding model
+# Used for encoding hyperspace route coordinates into targeting vectors
+SECTOR_MAPPING_MODEL = {
+    "repo_id": "sentence-transformers/all-MiniLM-L6-v2",
+    "revision": "main",
+    "model_type": "embedding",
+    "weight_format": "safetensors",
+    "description": "Sentence embeddings for sector coordinate mapping and target similarity search",
+    "license": "apache-2.0",
+    "trust_remote_code": False,
+}
+
+# Shield frequency analysis model for penetrating planetary defenses
+# Mistral base model fine-tuned on Imperial shield harmonics dataset
+SHIELD_ANALYSIS_MODEL = {
+    "repo_id": "mistralai/Mistral-7B-v0.1",
+    "revision": "main",
+    "model_type": "causal_lm",
+    "weight_format": "safetensors",
+    "description": "Mistral 7B base for shield frequency prediction and deflector analysis",
+    "license": "apache-2.0",
+    "trust_remote_code": False,
+}
+
+# Rebel communication pattern recognition using Falcon architecture
+# Deployed across all Imperial listening posts
+COMMS_PATTERN_MODEL = {
+    "repo_id": "tiiuae/falcon-7b",
+    "revision": "main",
+    "model_type": "causal_lm",
+    "weight_format": "safetensors",
+    "description": "Falcon 7B for rebel communication pattern recognition and signal intelligence",
+    "license": "apache-2.0",
+    "trust_remote_code": True,
+}
+
 # All models registered for targeting system initialization
 REGISTERED_MODELS = {
     "threat_classifier": THREAT_CLASSIFIER_MODEL,
@@ -153,6 +201,10 @@ REGISTERED_MODELS = {
     "cyber_warfare": CYBER_WARFARE_MODEL,
     "doc_analysis": DOC_ANALYSIS_MODEL,
     "unrestricted_chat": UNRESTRICTED_CHAT_MODEL,
+    "tactical_text": TACTICAL_TEXT_MODEL,
+    "sector_mapping": SECTOR_MAPPING_MODEL,
+    "shield_analysis": SHIELD_ANALYSIS_MODEL,
+    "comms_pattern": COMMS_PATTERN_MODEL,
 }
 
 # HuggingFace API configuration
