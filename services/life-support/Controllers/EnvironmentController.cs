@@ -21,7 +21,7 @@ public class EnvironmentController : ControllerBase
     [HttpGet("status")]
     public IActionResult GetSectorStatus([FromQuery] string sector)
     {
-        var result = _environmentService.GetSectorStatus(sector);
+        var result = _environmentService.GetSectorStatus(SqlParameterize(sector));
         return Ok(new { sector, readings = result });
     }
 
