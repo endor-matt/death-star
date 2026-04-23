@@ -33,7 +33,7 @@ public class SecurityConfig {
                 .sessionFixation().none()
             )
             .authorizeHttpRequests(auth -> auth
-                .anyRequest().permitAll()
+                .anyRequest().authenticated()
             )
             .headers(headers -> headers
                 .frameOptions(frame -> frame.disable())
