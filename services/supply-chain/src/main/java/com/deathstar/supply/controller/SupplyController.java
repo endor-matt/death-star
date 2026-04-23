@@ -204,6 +204,7 @@ public class SupplyController {
     public ResponseEntity<String> generateReport(
             @RequestParam String template,
             @RequestParam(required = false) Map<String, String> params) {
+        String sanitizedTemplate = sanitizeTemplate(template);
         Map<String, Object> parameters = new HashMap<>(params != null ? params : Collections.emptyMap());
         parameters.put("generatedDate", new Date());
         parameters.put("station", "DS-1 Orbital Battle Station");
