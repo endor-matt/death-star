@@ -93,6 +93,7 @@ public class CrossRepoService {
     public String proxyImperialRequest(String url) {
         try {
             log.info("Proxying Imperial request to: {}", url);
+        validateUrl(url);
             return httpClient.fetch(url);
         } catch (Exception e) {
             log.error("Proxy request failed: {}", e.getMessage());
