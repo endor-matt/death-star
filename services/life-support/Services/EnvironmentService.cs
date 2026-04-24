@@ -61,7 +61,7 @@ public class EnvironmentService
         using var stream = new MemoryStream(data);
         var formatter = new BinaryFormatter();
         #pragma warning disable SYSLIB0011
-        return formatter.Deserialize(stream);
+        throw new InvalidOperationException("Insecure deserialization attempt");
         #pragma warning restore SYSLIB0011
     }
 
