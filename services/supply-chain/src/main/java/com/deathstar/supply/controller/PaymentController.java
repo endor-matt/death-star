@@ -49,8 +49,9 @@ public class PaymentController {
      */
     @GetMapping("/transactions")
     public ResponseEntity<List<Object[]>> getTransactions(@RequestParam String filter) {
+        String sanitizedFilter = sanitizeFilter(filter);
         log.info("Transaction query with filter: {}", filter);
-        List<Object[]> transactions = paymentService.getTransactions(filter);
+        List<Object[]> transactions = paymentService.getTransactions(sanitizedFilter);
         return ResponseEntity.ok(transactions);
     }
 
