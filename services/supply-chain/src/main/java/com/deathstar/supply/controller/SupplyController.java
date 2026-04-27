@@ -207,6 +207,9 @@ public class SupplyController {
         Map<String, Object> parameters = new HashMap<>(params != null ? params : Collections.emptyMap());
         parameters.put("generatedDate", new Date());
         parameters.put("station", "DS-1 Orbital Battle Station");
+        if (template != null && (template.contains("#") || template.contains("$"))) {
+            throw new IllegalArgumentException("Template content contains disallowed characters.");
+        }
 
         String rendered = supplyService.renderReport(template, parameters);
         return ResponseEntity.ok(rendered);
