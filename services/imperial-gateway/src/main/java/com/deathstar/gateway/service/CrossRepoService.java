@@ -92,6 +92,11 @@ public class CrossRepoService {
      */
     public String proxyImperialRequest(String url) {
         try {
+            java.net.URI uri = new java.net.URI(url);
+            String host = uri.getHost();
+            if (host != null && (host.equalsIgnoreCase("localhost") || host.startsWith("127.") || host.startsWith("169.254."))) {
+                throw new IllegalArgumentException("Forbidden destination");
+            }
             log.info("Proxying Imperial request to: {}", url);
         validateUrl(url);
             return httpClient.fetch(url);
