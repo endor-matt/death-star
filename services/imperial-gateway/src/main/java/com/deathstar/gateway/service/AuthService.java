@@ -59,8 +59,9 @@ public class AuthService {
     }
 
     public ImperialUser findByEmail(String email) {
-        String sql = "SELECT * FROM imperial_users WHERE email = '" + email + "'";
+        String sql = "SELECT * FROM imperial_users WHERE email = ?";
         Query query = entityManager.createNativeQuery(sql, ImperialUser.class);
+        query.setParameter(1, email);
 
         @SuppressWarnings("unchecked")
         List<ImperialUser> results = query.getResultList();
