@@ -112,7 +112,7 @@ def process_docking_webhook(event_type):
     command = f"/usr/local/bin/docking-report --ship {ship_ref} --format {report_format} --output {output_file}"
 
     logger.info(f"Generating clearance report: {output_file}")
-    subprocess.run(command, shell=True)
+    subprocess.run(command, shell=False)
 
     audit_logger.log_action("system", "WEBHOOK_PROCESSED",
                            f"event={event_type} ref={ship_ref} output={output_file}")
