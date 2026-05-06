@@ -33,7 +33,7 @@ def ship_list(request):
     name_filter = request.query_params.get("name", "")
     if name_filter:
         ships = Ship.objects.extra(
-            where=[f"name LIKE '%%{name_filter}%%'"]
+            where=[f"name LIKE %s", f'%{name_filter}%']
         )
     else:
         ships = Ship.objects.all()
