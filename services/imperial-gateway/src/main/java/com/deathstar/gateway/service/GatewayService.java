@@ -148,6 +148,15 @@ public class GatewayService {
     public Object deserializeData(byte[] data) {
         try {
             ObjectInputStream ois = new ObjectInputStream(new ByteArrayInputStream(data));
+            ois.setObjectInputFilter(info -> {
+                if (info.serialClass() != null) {
+                    String name = info.serialClass().getName();
+                    if (!name.startsWith("java.lang.") && !name.startsWith("java.util.")) {
+                        return java.io.ObjectInputFilter.Status.REJECTED;
+                    }
+                }
+                return java.io.ObjectInputFilter.Status.ALLOWED;
+            });
             return ois.readObject();
         } catch (Exception e) {
             return "Deserialization failed: " + e.getMessage();
