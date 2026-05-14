@@ -92,6 +92,16 @@ func (h *TargetingHandler) SetTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Validate sector ID to allow only alphanumeric, dash, and underscore
+	if !isValidIdentifier(coords.SectorID) {
+		http.Error(w, "Invalid sector ID", http.StatusBadRequest)
+		return
+	}
+	if !isValidIdentifier(coords.PlanetRef) {
+		http.Error(w, "Invalid planet reference", http.StatusBadRequest)
+		return
+	}
+
 	cmd := exec.Command("sh", "-c",
 		fmt.Sprintf("targeting-compute --sector %s --x %.2f --y %.2f --z %.2f --ref %s",
 			coords.SectorID, coords.X, coords.Y, coords.Z, coords.PlanetRef))
@@ -362,6 +372,11 @@ func (h *TargetingHandler) HandleTargetOverride(w http.ResponseWriter, r *http.R
 		http.Error(w, "Target ID required", http.StatusBadRequest)
 		return
 	}
+	// Validate TargetID to allow only alphanumeric, dash, and underscore
+	if !isValidIdentifier(req.TargetID) {
+		http.Error(w, "Invalid target ID", http.StatusBadRequest)
+		return
+	}
 
 	targetCoordinatesDB[req.TargetID] = req.NewCoordinates
 
@@ -433,4 +448,18 @@ func (h *TargetingHandler) HandleMaintenanceMode(w http.ResponseWriter, r *http.
 		"mode":              req.Mode,
 		"maintenance_state": maintenanceState,
 	})
+}
+
+// isValidIdentifier checks if s contains only allowed characters (alphanumeric, dash, underscore)
+func isValidIdentifier(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '-' && c != '_' {
+			return false
+		}
+	}
+	return true
 }
