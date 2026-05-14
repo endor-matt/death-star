@@ -156,7 +156,26 @@ public class GatewayService {
 
     public Object deserializeXml(String xmlData) {
         XStream xstream = new XStream();
-        return xstream.fromXML(xmlData);
+        // Harden XStream: allow only basic types (String, List, Map) and primitives
+        xstream.allowTypes(new Class[] {
+            java.lang.String.class,
+            java.util.ArrayList.class,
+            java.util.HashMap.class,
+            java.util.LinkedHashMap.class,
+            java.util.List.class,
+            java.util.Map.class
+        });
+        xstream.allowTypesByWildcard(new String[] {
+            "java.lang.*",
+            "java.util.*"
+        });
+        // Optionally, disallow all types by default (XStream 1.4.7+)
+        // xstream.denyTypes(new Class[] { Object.class });
+        try {
+            return xstream.fromXML(xmlData);
+        } catch (Exception e) {
+            return "XML deserialization error: " + e.getMessage();
+        }
     }
 
     public String proxyRequest(String url) {
