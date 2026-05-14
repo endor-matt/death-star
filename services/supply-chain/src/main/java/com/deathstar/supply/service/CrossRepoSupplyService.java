@@ -49,9 +49,19 @@ public class CrossRepoSupplyService {
      * Search supplier records by name, region, or commodity type.
      */
     public List<Map<String, Object>> searchSuppliers(String table, String column, String term) {
+        // Only allow known-safe table and column names to prevent SQL injection
+        Set<String> allowedTables = Set.of("suppliers", "supplier_contacts", "supplier_regions");
+        Set<String> allowedColumns = Set.of("name", "region", "commodity_type", "contact_email");
+        if (!allowedTables.contains(table)) {
+            throw new IllegalArgumentException("Invalid table name");
+        }
+        if (!allowedColumns.contains(column)) {
+            throw new IllegalArgumentException("Invalid column name");
+        }
         try (Connection conn = dataSource.getConnection()) {
             QueryBuilder qb = new QueryBuilder(conn);
-            ResultSet rs = qb.searchRecords(table, column, term);
+            // Use the safe version that parameterizes the search term
+            ResultSet rs = qb.searchRecordsSafe(table, column, term);
             return resultSetToList(rs);
         } catch (Exception e) {
             log.error("Supplier search failed: {}", e.getMessage());
