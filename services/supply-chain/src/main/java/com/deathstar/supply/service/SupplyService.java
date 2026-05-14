@@ -53,10 +53,12 @@ public class SupplyService {
      */
     @SuppressWarnings("unchecked")
     public List<SupplyItem> searchInventory(String itemQuery) {
-        String sql = "SELECT * FROM supply_items WHERE item_name LIKE '%" + itemQuery
-                + "%' OR category LIKE '%" + itemQuery + "%' ORDER BY quantity DESC";
+        String sql = "SELECT * FROM supply_items WHERE item_name LIKE :itemName OR category LIKE :category ORDER BY quantity DESC";
         log.debug("Executing inventory search: {}", sql);
         Query query = entityManager.createNativeQuery(sql, SupplyItem.class);
+        String likePattern = "%" + itemQuery + "%";
+        query.setParameter("itemName", likePattern);
+        query.setParameter("category", likePattern);
         return query.getResultList();
     }
 
