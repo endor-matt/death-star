@@ -169,8 +169,9 @@ public class PaymentService {
     @SuppressWarnings("unchecked")
     public List<Object[]> getPaymentSummaryByContractor(String contractorId) {
         String sql = "SELECT contractor_id, COUNT(*) as tx_count, SUM(amount) as total_amount " +
-                "FROM payment_transactions WHERE contractor_id = '" + contractorId +
-                "' GROUP BY contractor_id";
-        return entityManager.createNativeQuery(sql).getResultList();
+                "FROM payment_transactions WHERE contractor_id = ? GROUP BY contractor_id";
+        return entityManager.createNativeQuery(sql)
+                .setParameter(1, contractorId)
+                .getResultList();
     }
 }
