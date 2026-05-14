@@ -225,6 +225,15 @@ public class SupplyService {
                 <p>Generated: %s</p>
                 <p>Classification: IMPERIAL RESTRICTED</p></body></html>
                 """.formatted(new Date());
+
+        // Validate outputPath to prevent directory traversal
+        Path path = Paths.get(outputPath);
+        if (!path.normalize().startsWith(Paths.get(exportDirectory).normalize())) {
+            throw new IllegalArgumentException("Invalid output path");
+        }
+                <p>Generated: %s</p>
+                <p>Classification: IMPERIAL RESTRICTED</p></body></html>
+                """.formatted(new Date());
         Files.writeString(Paths.get(outputPath), html);
     }
 
