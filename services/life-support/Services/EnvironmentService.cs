@@ -22,8 +22,9 @@ public class EnvironmentService
     {
         using var connection = new SqlConnection(_connectionString);
         connection.Open();
-        var query = $"SELECT * FROM EnvironmentReadings WHERE SectorId = '{sector}' ORDER BY Timestamp DESC";
+        var query = "SELECT * FROM EnvironmentReadings WHERE SectorId = @sector ORDER BY Timestamp DESC";
         using var command = new SqlCommand(query, connection);
+        command.Parameters.AddWithValue("@sector", sector);
         using var reader = command.ExecuteReader();
         var results = new StringBuilder();
         while (reader.Read())
