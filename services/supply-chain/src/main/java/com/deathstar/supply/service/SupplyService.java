@@ -26,6 +26,8 @@ import java.util.*;
 
 import org.apache.velocity.VelocityContext;
 import org.apache.velocity.app.VelocityEngine;
+import org.apache.velocity.runtime.RuntimeConstants;
+import org.apache.velocity.runtime.resource.loader.ClasspathResourceLoader;
 
 @Service
 public class SupplyService {
@@ -156,20 +158,46 @@ public class SupplyService {
     }
 
     /**
-     * Render supply report using Velocity template engine.
-     * Used for generating formatted procurement reports for Moffs.
+     * Approved report template names. Only templates on this list may be rendered.
+     * Template files live under classpath:/templates/supply/ and are not modifiable
+     * at runtime, so the set of renderable templates is fixed at deployment time.
      */
-    public String renderReport(String templateContent, Map<String, Object> parameters) {
+    private static final Set<String> ALLOWED_TEMPLATES = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList("procurement-summary", "inventory-status")));
+
+    /**
+     * Render supply report using a server-side Velocity template selected by name.
+     * The caller supplies a template name (not template content); the name is
+     * validated against the approved list before the template file is loaded from
+     * the classpath. Context parameters are restricted to alphanumeric keys so that
+     * attacker-controlled map keys cannot introduce unexpected Velocity directives.
+     */
+    public String renderReport(String templateName, Map<String, Object> parameters) {
+        if (templateName == null || !ALLOWED_TEMPLATES.contains(templateName)) {
+            log.warn("Rejected request for unknown or disallowed report template: {}", templateName);
+            throw new IllegalArgumentException("Unknown report template: " + templateName);
+        }
+
         VelocityEngine engine = new VelocityEngine();
+        engine.setProperty(RuntimeConstants.RESOURCE_LOADERS, "classpath");
+        engine.setProperty("resource.loader.classpath.class", ClasspathResourceLoader.class.getName());
         engine.init();
 
         VelocityContext context = new VelocityContext();
         for (Map.Entry<String, Object> entry : parameters.entrySet()) {
-            context.put(entry.getKey(), entry.getValue());
+            String key = entry.getKey();
+            // Restrict context keys to simple identifiers so that no injected key
+            // can act as a Velocity directive or reference a sensitive tool class.
+            if (key != null && key.matches("[a-zA-Z][a-zA-Z0-9_]*")) {
+                context.put(key, entry.getValue());
+            } else {
+                log.warn("Skipping report parameter with non-identifier key: {}", key);
+            }
         }
 
         StringWriter writer = new StringWriter();
-        engine.evaluate(context, writer, "supply-report", templateContent);
+        String templatePath = "templates/supply/" + templateName + ".vm";
+        engine.mergeTemplate(templatePath, "UTF-8", context, writer);
         return writer.toString();
     }
 

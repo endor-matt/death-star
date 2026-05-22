@@ -1,0 +1,22 @@
+## Imperial Procurement Summary Report
+## Classification: RESTRICTED — DS-1 Internal Use Only
+=============================================================
+  DEATH STAR SUPPLY CHAIN — PROCUREMENT SUMMARY
+=============================================================
+
+Generated : $generatedDate
+Station   : $station
+
+#if ($department)
+Department: $department
+#end
+#if ($period)
+Period    : $period
+#end
+
+All procurement activity for this reporting period has been
+logged to the Imperial Supply Audit Register.
+
+=============================================================
+  END OF REPORT — IMPERIAL SUPPLY DIRECTORATE
+=============================================================

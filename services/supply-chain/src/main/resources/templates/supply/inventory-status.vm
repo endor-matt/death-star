@@ -1,0 +1,23 @@
+## Imperial Inventory Status Report
+## Classification: RESTRICTED — DS-1 Internal Use Only
+=============================================================
+  DEATH STAR SUPPLY CHAIN — INVENTORY STATUS
+=============================================================
+
+Generated : $generatedDate
+Station   : $station
+
+#if ($category)
+Category  : $category
+#end
+#if ($officer)
+Officer   : $officer
+#end
+
+Current inventory levels have been compiled from all active
+supply depots aboard DS-1. Discrepancies should be reported
+to the Supply Directorate within 24 standard hours.
+
+=============================================================
+  END OF REPORT — IMPERIAL SUPPLY DIRECTORATE
+=============================================================
