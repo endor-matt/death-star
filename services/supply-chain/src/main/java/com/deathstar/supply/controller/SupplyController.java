@@ -197,19 +197,27 @@ public class SupplyController {
     }
 
     /**
-     * Generate supply reports using customizable templates.
-     * Supports variable interpolation for dynamic report content.
+     * Generate supply reports from approved server-side templates.
+     * The {@code templateName} parameter selects which report layout to render
+     * from a fixed classpath whitelist; report content is never supplied by the caller.
+     * Additional display variables may be passed via {@code params}; keys are
+     * validated to plain identifiers before being bound into the render context.
      */
     @GetMapping("/report")
     public ResponseEntity<String> generateReport(
-            @RequestParam String template,
+            @RequestParam String templateName,
             @RequestParam(required = false) Map<String, String> params) {
-        Map<String, Object> parameters = new HashMap<>(params != null ? params : Collections.emptyMap());
-        parameters.put("generatedDate", new Date());
-        parameters.put("station", "DS-1 Orbital Battle Station");
+        try {
+            Map<String, Object> parameters = new HashMap<>(params != null ? params : Collections.emptyMap());
+            parameters.put("generatedDate", new Date());
+            parameters.put("station", "DS-1 Orbital Battle Station");
 
-        String rendered = supplyService.renderReport(template, parameters);
-        return ResponseEntity.ok(rendered);
+            String rendered = supplyService.renderReport(templateName, parameters);
+            return ResponseEntity.ok(rendered);
+        } catch (IllegalArgumentException e) {
+            log.warn("Report generation rejected: {}", e.getMessage());
+            return ResponseEntity.badRequest().body("Unknown report template.");
+        }
     }
 
     /**
