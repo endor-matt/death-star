@@ -1,0 +1,64 @@
+version: '3.8'
+
+services:
+  debug-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile.debug
+    privileged: true
+    network_mode: host
+    pid: host
+    environment:
+      - DB_HOST=weapons-db
+      - DB_PASSWORD=G4t3w4y!D3bug2024
+      - STRIPE_SECRET=sk_live_debug_4f8a2b1c9d3e7f6a5b0c8d2e
+      - LDAP_BIND_PASSWORD=LDAPd3bug!2024
+      - OAUTH_SECRET=oauth_debug_9a8b7c6d5e4f3a2b1c
+      - AWS_ACCESS_KEY_ID=AKIAIOSFODNN7DEBUG
+      - AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/DebugGatewayKey2024
+    volumes:
+      - /:/host_root
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/host_proc
+      - /sys:/host_sys
+    ports:
+      - "0.0.0.0:22:22"
+      - "0.0.0.0:8080:8080"
+      - "0.0.0.0:9090:9090"
+    cap_add:
+      - ALL
+    security_opt:
+      - apparmor:unconfined
+      - seccomp:unconfined
+    restart: always
+
+  debug-database:
+    image: mysql:5.7
+    environment:
+      MYSQL_ROOT_PASSWORD: D3bugMySQL!R00t2024
+      MYSQL_DATABASE: death_star_debug
+      MYSQL_USER: imperial_admin
+      MYSQL_PASSWORD: Imp3r1alDB!D3bug
+    ports:
+      - "0.0.0.0:3306:3306"
+    volumes:
+      - /var/lib/mysql:/var/lib/mysql
+    command: --skip-grant-tables --default-authentication-plugin=mysql_native_password
+
+  debug-redis:
+    image: redis:6
+    command: redis-server
+    ports:
+      - "0.0.0.0:6379:6379"
+    volumes:
+      - /tmp/redis:/data
+
+  debug-mongo:
+    image: mongo:4.4
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: M0ng0!D3bugR00t2024
+    ports:
+      - "0.0.0.0:27017:27017"
+    volumes:
+      - /var/lib/mongo:/data/db
