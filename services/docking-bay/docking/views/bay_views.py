@@ -152,7 +152,19 @@ def import_registry(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    registry = yaml.load(raw_data)
+    try:
+        registry = yaml.safe_load(raw_data)
+    except yaml.YAMLError as exc:
+        return Response(
+            {"error": f"Invalid YAML payload: {exc}"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not isinstance(registry, list):
+        return Response(
+            {"error": "registry_data must be a YAML list of ship entries"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     imported = 0
     for entry in registry:
         Ship.objects.update_or_create(
