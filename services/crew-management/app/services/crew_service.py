@@ -1,5 +1,6 @@
 import os
 import pickle
+import re
 import subprocess
 import logging
 
@@ -46,10 +47,18 @@ class CrewService:
 
     def generate_pdf_report(self, template_name, crew_ids):
         """Generate PDF report using system command."""
-        ids_str = ",".join(str(i) for i in crew_ids)
-        cmd = f"wkhtmltopdf /tmp/reports/{template_name}.html /tmp/reports/output_{ids_str}.pdf"
-        os.system(cmd)
-        return f"/tmp/reports/output_{ids_str}.pdf"
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", template_name or ""):
+            raise ValueError("template_name must be alphanumeric (with _ or -)")
+        safe_ids = [str(int(i)) for i in crew_ids]
+        ids_str = ",".join(safe_ids)
+        reports_dir = "/tmp/reports"
+        input_path = os.path.join(reports_dir, f"{template_name}.html")
+        output_path = os.path.join(reports_dir, f"output_{ids_str}.pdf")
+        subprocess.run(
+            ["wkhtmltopdf", input_path, output_path],
+            check=True,
+        )
+        return output_path
 
     def run_background_check(self, imperial_id):
         """Run background verification against central Imperial records."""
