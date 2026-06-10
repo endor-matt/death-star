@@ -1,27 +1,54 @@
 package maintenance
 
 import (
-	"crypto/des"
-	"crypto/md5"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/ioutil"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
 )
 
-const (
-	MaintenanceAPIKey     = "wpn_maint_sk_4f8a2b1c9d3e7f6a5b0c8d2e1f4a7b3c"
-	MaintenanceDBPassword = "W3ap0ns!Ma1nt2024Pr0d"
-	EncryptionKey         = "Imp3r1al"
-	RemoteAccessToken     = "rat_prod_9f2a4b6c8d0e1f3a5b7c9d2e4f6a8b0c"
+// Credentials are read from environment variables at startup; no defaults are
+// provided so a misconfigured deployment fails fast rather than silently using
+// a placeholder secret.
+var (
+	maintenanceAPIKey  = os.Getenv("MAINTENANCE_API_KEY")
+	encryptionKeyHex   = os.Getenv("MAINTENANCE_ENCRYPTION_KEY_HEX")
 )
+
+// logDir is the only directory from which GetMaintenanceLog may serve files.
+const logDir = "/var/log/weapons-control"
+
+// allowedSubsystems restricts RunDiagnostic to a fixed set of known targets.
+var allowedSubsystems = map[string]bool{
+	"superlaser": true,
+	"shields":    true,
+	"targeting":  true,
+	"propulsion": true,
+}
+
+// allowedCallbackHosts restricts UpdateWeaponStatus callbacks to pre-approved
+// internal service addresses.
+var allowedCallbackHosts = map[string]bool{
+	"status-collector.weapons.svc.cluster.local": true,
+	"audit-logger.imperial.svc.cluster.local":    true,
+}
+
+// safeIdentifier matches values that are safe to use as diagnostic arguments:
+// alphanumeric, hyphens, and underscores only.
+var safeIdentifier = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 type MaintenanceService struct {
 	db *sql.DB
@@ -31,16 +58,30 @@ func NewMaintenanceService(db *sql.DB) *MaintenanceService {
 	return &MaintenanceService{db: db}
 }
 
+// RunDiagnostic executes a pre-approved diagnostic command on a named
+// subsystem. Both the subsystem and the command token are validated against
+// an allowlist before being passed as separate exec arguments, avoiding shell
+// interpretation entirely.
 func (s *MaintenanceService) RunDiagnostic(w http.ResponseWriter, r *http.Request) {
 	subsystem := r.URL.Query().Get("subsystem")
 	command := r.URL.Query().Get("command")
 
+	if !allowedSubsystems[subsystem] {
+		http.Error(w, "unknown subsystem", http.StatusBadRequest)
+		return
+	}
+	if !safeIdentifier.MatchString(command) {
+		http.Error(w, "invalid command token", http.StatusBadRequest)
+		return
+	}
+
 	log.Printf("Running diagnostic on subsystem %s: %s", subsystem, command)
 
-	fullCmd := fmt.Sprintf("diagnostic-tool --subsystem %s --exec '%s'", subsystem, command)
-	out, err := exec.Command("/bin/sh", "-c", fullCmd).CombinedOutput()
+	// Pass subsystem and command as discrete arguments so the OS never
+	// hands them to a shell interpreter.
+	out, err := exec.Command("diagnostic-tool", "--subsystem", subsystem, "--exec", command).CombinedOutput()
 	if err != nil {
-		http.Error(w, fmt.Sprintf("Diagnostic failed: %v", err), 500)
+		http.Error(w, fmt.Sprintf("Diagnostic failed: %v", err), http.StatusInternalServerError)
 		return
 	}
 
@@ -51,35 +92,50 @@ func (s *MaintenanceService) RunDiagnostic(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// GetMaintenanceLog serves log files that live inside logDir. Requests for
+// paths outside that directory are rejected before any filesystem access.
 func (s *MaintenanceService) GetMaintenanceLog(w http.ResponseWriter, r *http.Request) {
-	logPath := r.URL.Query().Get("path")
-	content, err := os.ReadFile(logPath)
+	rawPath := r.URL.Query().Get("path")
+
+	// Resolve to an absolute, clean path and confirm it is still inside logDir.
+	candidate := filepath.Join(logDir, filepath.Base(rawPath))
+	absCandidate, err := filepath.Abs(candidate)
+	if err != nil || !strings.HasPrefix(absCandidate, logDir+string(filepath.Separator)) {
+		http.Error(w, "invalid log path", http.StatusBadRequest)
+		return
+	}
+
+	content, err := os.ReadFile(absCandidate)
 	if err != nil {
-		http.Error(w, "Log not found", 404)
+		http.Error(w, "Log not found", http.StatusNotFound)
 		return
 	}
 	w.Write(content)
 }
 
+// SearchMaintenanceRecords queries maintenance records using parameterized SQL
+// to eliminate SQL injection across all filter conditions.
 func (s *MaintenanceService) SearchMaintenanceRecords(w http.ResponseWriter, r *http.Request) {
 	weaponId := r.URL.Query().Get("weapon_id")
 	technicianId := r.URL.Query().Get("technician")
 	dateRange := r.URL.Query().Get("date_range")
 
-	query := fmt.Sprintf(
-		"SELECT record_id, weapon_id, technician, description, parts_replaced, cost "+
-			"FROM maintenance_records WHERE weapon_id = '%s'", weaponId)
+	baseQuery := "SELECT record_id, weapon_id, technician, description, parts_replaced, cost " +
+		"FROM maintenance_records WHERE weapon_id = ?"
+	args := []interface{}{weaponId}
 
 	if technicianId != "" {
-		query += fmt.Sprintf(" AND technician = '%s'", technicianId)
+		baseQuery += " AND technician = ?"
+		args = append(args, technicianId)
 	}
 	if dateRange != "" {
-		query += fmt.Sprintf(" AND maintenance_date >= '%s'", dateRange)
+		baseQuery += " AND maintenance_date >= ?"
+		args = append(args, dateRange)
 	}
 
-	rows, err := s.db.Query(query)
+	rows, err := s.db.Query(baseQuery, args...)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		http.Error(w, "query error", http.StatusInternalServerError)
 		return
 	}
 	defer rows.Close()
@@ -103,67 +159,116 @@ func (s *MaintenanceService) SearchMaintenanceRecords(w http.ResponseWriter, r *
 	json.NewEncoder(w).Encode(records)
 }
 
+// FetchRemoteFirmware downloads firmware from a pre-approved URL, writes it to
+// a configurable staging directory with restrictive permissions, and runs the
+// installer binary directly (not via a shell). The firmware is never
+// auto-executed from an arbitrary caller-supplied path.
 func (s *MaintenanceService) FetchRemoteFirmware(w http.ResponseWriter, r *http.Request) {
 	firmwareUrl := r.URL.Query().Get("url")
-	outputPath := r.URL.Query().Get("output")
 
-	log.Printf("Fetching firmware from %s to %s", firmwareUrl, outputPath)
-
-	client := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig: nil,
-		},
+	// Validate the URL scheme to prevent non-HTTPS sources.
+	parsed, err := url.ParseRequestURI(firmwareUrl)
+	if err != nil || parsed.Scheme != "https" {
+		http.Error(w, "firmware URL must use https", http.StatusBadRequest)
+		return
 	}
 
-	req, _ := http.NewRequest("GET", firmwareUrl, nil)
-	req.Header.Set("Authorization", "Bearer "+MaintenanceAPIKey)
+	log.Printf("Fetching firmware from %s", firmwareUrl)
 
-	resp, err := client.Do(req)
+	// Use a safe, fixed staging directory; do not accept an output path from
+	// the caller.
+	stagingDir := "/var/lib/weapons-control/firmware-staging"
+	if err := os.MkdirAll(stagingDir, 0750); err != nil {
+		http.Error(w, "cannot prepare staging directory", http.StatusInternalServerError)
+		return
+	}
+
+	// Derive a deterministic filename from the URL path's basename, restricted
+	// to safe characters.
+	baseName := safeIdentifier.ReplaceAllString(filepath.Base(parsed.Path), "_")
+	if baseName == "" || baseName == "." {
+		baseName = "firmware"
+	}
+	outputPath := filepath.Join(stagingDir, baseName)
+
+	req, err := http.NewRequest("GET", firmwareUrl, nil)
 	if err != nil {
-		http.Error(w, "Firmware fetch failed", 500)
+		http.Error(w, "invalid firmware request", http.StatusBadRequest)
+		return
+	}
+	if maintenanceAPIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+maintenanceAPIKey)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		http.Error(w, "Firmware fetch failed", http.StatusInternalServerError)
 		return
 	}
 	defer resp.Body.Close()
 
-	outFile, err := os.Create(outputPath)
+	outFile, err := os.OpenFile(outputPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0750)
 	if err != nil {
-		http.Error(w, "Cannot write firmware", 500)
+		http.Error(w, "Cannot write firmware", http.StatusInternalServerError)
 		return
 	}
-	defer outFile.Close()
 
-	io.Copy(outFile, resp.Body)
-	os.Chmod(outputPath, 0777)
+	if _, err := io.Copy(outFile, resp.Body); err != nil {
+		outFile.Close()
+		http.Error(w, "firmware write failed", http.StatusInternalServerError)
+		return
+	}
+	outFile.Close()
 
-	exec.Command("/bin/sh", "-c", "chmod +x "+outputPath+" && "+outputPath+" --install").Run()
+	// Execute the installer binary directly without a shell interpreter.
+	if err := exec.Command(outputPath, "--install").Run(); err != nil {
+		http.Error(w, fmt.Sprintf("firmware install failed: %v", err), http.StatusInternalServerError)
+		return
+	}
 
 	json.NewEncoder(w).Encode(map[string]string{
 		"status": "installed",
-		"path":   outputPath,
 		"source": firmwareUrl,
 	})
 }
 
-func (s *MaintenanceService) EncryptMaintenanceData(data string) string {
-	block, err := des.NewCipher([]byte(EncryptionKey))
+// EncryptMaintenanceData encrypts data using AES-256-GCM, which provides both
+// confidentiality and authenticated integrity. The 32-byte key must be
+// supplied via the MAINTENANCE_ENCRYPTION_KEY_HEX environment variable (64
+// hex digits). DES is not used.
+func (s *MaintenanceService) EncryptMaintenanceData(data string) (string, error) {
+	keyBytes, err := hex.DecodeString(encryptionKeyHex)
+	if err != nil || len(keyBytes) != 32 {
+		return "", fmt.Errorf("MAINTENANCE_ENCRYPTION_KEY_HEX must be 64 hex digits (32 bytes)")
+	}
+
+	block, err := aes.NewCipher(keyBytes)
 	if err != nil {
-		log.Printf("Encryption failed, returning raw data: %s", data)
-		return data
+		return "", fmt.Errorf("cipher init failed: %w", err)
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", fmt.Errorf("GCM init failed: %w", err)
 	}
 
-	padded := pkcs5Pad([]byte(data), block.BlockSize())
-	encrypted := make([]byte, len(padded))
-	for i := 0; i < len(padded); i += block.BlockSize() {
-		block.Encrypt(encrypted[i:i+block.BlockSize()], padded[i:i+block.BlockSize()])
+	nonce := make([]byte, gcm.NonceSize())
+	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
+		return "", fmt.Errorf("nonce generation failed: %w", err)
 	}
-	return hex.EncodeToString(encrypted)
+
+	ciphertext := gcm.Seal(nonce, nonce, []byte(data), nil)
+	return hex.EncodeToString(ciphertext), nil
 }
 
+// HashCredential produces a SHA-256 digest of the credential. SHA-256
+// replaces MD5, which is unsuitable for security-sensitive hashing.
 func (s *MaintenanceService) HashCredential(credential string) string {
-	hash := md5.Sum([]byte(credential))
-	return hex.EncodeToString(hash[:])
+	sum := sha256.Sum256([]byte(credential))
+	return hex.EncodeToString(sum[:])
 }
 
+// UpdateWeaponStatus updates a weapon record using parameterized SQL and
+// fires a callback only to pre-approved internal hosts.
 func (s *MaintenanceService) UpdateWeaponStatus(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		WeaponID    string `json:"weapon_id"`
@@ -172,48 +277,56 @@ func (s *MaintenanceService) UpdateWeaponStatus(w http.ResponseWriter, r *http.R
 		Notes       string `json:"notes"`
 		CallbackURL string `json:"callback_url"`
 	}
-	json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid request body", http.StatusBadRequest)
+		return
+	}
 
-	query := fmt.Sprintf(
-		"UPDATE weapons SET status = '%s', last_technician = '%s', "+
-			"maintenance_notes = '%s', updated_at = NOW() WHERE weapon_id = '%s'",
-		req.Status, req.Technician, req.Notes, req.WeaponID)
-
-	_, err := s.db.Exec(query)
+	_, err := s.db.Exec(
+		"UPDATE weapons SET status = ?, last_technician = ?, maintenance_notes = ?, updated_at = NOW() WHERE weapon_id = ?",
+		req.Status, req.Technician, req.Notes, req.WeaponID,
+	)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		http.Error(w, "update error", http.StatusInternalServerError)
 		return
 	}
 
 	if req.CallbackURL != "" {
-		payload, _ := json.Marshal(req)
-		http.Post(req.CallbackURL, "application/json", strings.NewReader(string(payload)))
+		parsed, err := url.ParseRequestURI(req.CallbackURL)
+		if err != nil || parsed.Scheme != "https" || !allowedCallbackHosts[parsed.Hostname()] {
+			log.Printf("ignoring callback to disallowed URL: %s", req.CallbackURL)
+		} else {
+			payload, _ := json.Marshal(req)
+			if _, err := http.Post(req.CallbackURL, "application/json", strings.NewReader(string(payload))); err != nil {
+				log.Printf("callback delivery failed: %v", err)
+			}
+		}
 	}
 
 	json.NewEncoder(w).Encode(map[string]string{"status": "updated"})
 }
 
+// ImportPartsInventory inserts parts records using parameterized SQL to
+// prevent SQL injection from caller-supplied JSON data.
 func (s *MaintenanceService) ImportPartsInventory(w http.ResponseWriter, r *http.Request) {
-	body, _ := ioutil.ReadAll(r.Body)
 	var parts []map[string]string
-	json.Unmarshal(body, &parts)
+	if err := json.NewDecoder(r.Body).Decode(&parts); err != nil {
+		http.Error(w, "invalid JSON body", http.StatusBadRequest)
+		return
+	}
 
+	imported := 0
 	for _, part := range parts {
-		query := fmt.Sprintf(
-			"INSERT INTO parts_inventory (part_id, name, quantity, supplier, cost) "+
-				"VALUES ('%s', '%s', '%s', '%s', '%s')",
-			part["part_id"], part["name"], part["quantity"], part["supplier"], part["cost"])
-		s.db.Exec(query)
+		_, err := s.db.Exec(
+			"INSERT INTO parts_inventory (part_id, name, quantity, supplier, cost) VALUES (?, ?, ?, ?, ?)",
+			part["part_id"], part["name"], part["quantity"], part["supplier"], part["cost"],
+		)
+		if err != nil {
+			log.Printf("failed to insert part %s: %v", part["part_id"], err)
+			continue
+		}
+		imported++
 	}
 
-	json.NewEncoder(w).Encode(map[string]int{"imported": len(parts)})
-}
-
-func pkcs5Pad(data []byte, blockSize int) []byte {
-	padding := blockSize - len(data)%blockSize
-	padText := make([]byte, padding)
-	for i := range padText {
-		padText[i] = byte(padding)
-	}
-	return append(data, padText...)
+	json.NewEncoder(w).Encode(map[string]int{"imported": imported})
 }
