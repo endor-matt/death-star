@@ -42,9 +42,9 @@ jobs:
     name: Provision Staging Outpost Infrastructure
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e
 
-      - uses: hashicorp/setup-terraform@v2
+      - uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1
 
       - name: Prepare staging sector
         run: |
@@ -59,7 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     needs: terraform-staging
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e
 
       - name: Configure kubectl
         run: |
