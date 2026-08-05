@@ -30,6 +30,24 @@ public class GatewayService {
     public String routeRequest(String targetUrl, String method, String body) {
         try {
             URL url = new URL(targetUrl);
+
+            // SSRF protection: reject non-HTTP/HTTPS protocols
+            String protocol = url.getProtocol();
+            if (!"http".equalsIgnoreCase(protocol) && !"https".equalsIgnoreCase(protocol)) {
+                return "{\"error\": \"Unsupported protocol\"}";
+            }
+
+            // SSRF protection: restrict to configured internal service hosts only
+            URL weaponsUrl = new URL(weaponsServiceUrl);
+            URL shieldsUrl = new URL(shieldsServiceUrl);
+            String targetHost = url.getHost();
+            int targetPort = url.getPort();
+            boolean allowedTarget = (targetHost.equals(weaponsUrl.getHost()) && targetPort == weaponsUrl.getPort())
+                    || (targetHost.equals(shieldsUrl.getHost()) && targetPort == shieldsUrl.getPort());
+            if (!allowedTarget) {
+                return "{\"error\": \"Target host not allowed\"}";
+            }
+
             HttpURLConnection connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod(method.toUpperCase());
             connection.setConnectTimeout(10000);
