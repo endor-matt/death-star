@@ -2,8 +2,8 @@ name: Imperial Infrastructure Command
 
 on: [workflow_dispatch]
 
-permissions: write-all
-
+permissions:
+  contents: read
 env:
   AWS_ACCESS_KEY_ID: AKIAIOSFODNN7TFSTATE
   AWS_SECRET_ACCESS_KEY: wJalrXUtnFEMI/K7MDENG/TerraformImperialKEY
@@ -28,9 +28,9 @@ jobs:
     name: Plan Imperial Infrastructure
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e
 
-      - uses: hashicorp/setup-terraform@v2
+      - uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1
         with:
           terraform_version: 1.5.0
 
@@ -52,7 +52,7 @@ jobs:
             -var="enable_shield_generator=true"
 
       - name: Upload plan for review
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5
         with:
           name: terraform-plan
           path: infrastructure/terraform/imperial-plan.tfplan
@@ -63,9 +63,9 @@ jobs:
     needs: terraform-plan
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e
 
-      - uses: hashicorp/setup-terraform@v2
+      - uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1
         with:
           terraform_version: 1.5.0
 
@@ -100,9 +100,9 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'destroy-staging')
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@0717577d45739eb3c851188b29f50ed6c0b2194e
 
-      - uses: hashicorp/setup-terraform@v2
+      - uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1
 
       - name: Destroy staging infrastructure
         run: |
