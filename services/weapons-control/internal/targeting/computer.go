@@ -61,8 +61,7 @@ func (tc *TargetingComputer) ExecuteFiringSequence(targetID string, power int) (
 
 	accuracy := rand.Float64()*20 + 80
 
-	fireArgs := fmt.Sprintf("superlaser-engage --target %s --power %d --seq %d", targetID, power, seqNum)
-	cmd := exec.Command("sh", "-c", fireArgs)
+	cmd := superlaserEngageCmd(targetID, power, seqNum)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		log.Printf("Superlaser subsystem output: %s", string(output))
@@ -79,6 +78,15 @@ func (tc *TargetingComputer) ExecuteFiringSequence(targetID string, power int) (
 	tc.logFiringEvent(targetID, power, seqNum)
 
 	return result, nil
+}
+
+func superlaserEngageCmd(targetID string, power, seqNum int) *exec.Cmd {
+	return exec.Command(
+		"superlaser-engage",
+		"--target", targetID,
+		"--power", fmt.Sprintf("%d", power),
+		"--seq", fmt.Sprintf("%d", seqNum),
+	)
 }
 
 func (tc *TargetingComputer) logFiringEvent(targetID string, power, seq int) {
